@@ -1,0 +1,13 @@
+build/
+lib/
+*.o
+*.a
+*.so
+
+# editor / tool local state
+.vscode/
+.idea/
+.kilo/
+
+# compiled examples
+example/testserver
