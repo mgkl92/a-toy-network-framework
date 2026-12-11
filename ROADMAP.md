@@ -11,7 +11,7 @@ use for small services/games, and a resume-grade demo of kernel + protocol work.
 - **Identity**: everything moves into namespace `mgkl`; headers stay flat in `include/`;
   consumers use `add_subdirectory` / FetchContent — no install/export rules.
 - **License**: BSD-3-Clause (muduo-aligned, compatible with KCP's ISC when vendored for benchmarks).
-- **Conventions**: feature branches (`feat/m1-...`), English Conventional Commits,
+- **Conventions**: feature branches named `feat/m1`, `feat/m2`, ...; English Conventional Commits,
   no CI for now. Each milestone carries a short "problem → approach → data" note in the README.
 - **Verification**: doctest unit tests, real-timer tests (no virtual clock),
   CMake options for ASan/TSan/UBSan. TSan first-class: thread safety is the library's premise.
@@ -19,7 +19,7 @@ use for small services/games, and a resume-grade demo of kernel + protocol work.
 
 ## Milestones
 
-### M1 — Kernel hardening (fixes before features)
+### M1 — Kernel bug fixes (fixes before features)
 
 - SIGPIPE immunity: `MSG_NOSIGNAL` on all send paths (no global `signal(SIGPIPE, SIG_IGN)`).
 - `TcpConnection::send()`: copy caller's string (muduo semantics), no dangling `const char*`
