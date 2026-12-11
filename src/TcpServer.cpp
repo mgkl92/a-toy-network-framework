@@ -25,8 +25,9 @@ TcpServer::TcpServer(EventLoop * loop, const InetAddress & listenAddr, const std
     threadPool_(new EventLoopThreadPool(loop, name)),
     connectionCallback_(),
     messageCallback_(),
-    nextConnId_(1),
-    started_(0) {
+    numThreads_(0),
+    started_(0),
+    nextConnId_(1) {
     acceptor_->setNewConnectionCallback(std::bind(&TcpServer::newConnection, this, std::placeholders::_1, std::placeholders::_2));
 }
 
@@ -35,12 +36,13 @@ TcpServer::~TcpServer() {
         TcpConnectionPtr conn(item.second);
         item.second.reset();
 
-        conn->getLoop()->runInLoop(std::bind(&TcpConnection::connectDestroted, conn));
+        conn->getLoop()->runInLoop(std::bind(&TcpConnection::connectDestroyed, conn));
     }
 }
 
 void TcpServer::setThreadNum(int numThreads) {
-    int numThreads_ = numThreads;
+    // 局部同名变量曾遮蔽成员，导致 numThreads_ 永远未初始化
+    numThreads_ = numThreads;
     threadPool_->setThreadNum(numThreads_);
 }
 
@@ -95,5 +97,5 @@ void TcpServer::removeConnectionInLoop(const TcpConnectionPtr & conn) {
 
     connections_.erase(conn->name());
     EventLoop * ioLoop = conn->getLoop();
-    ioLoop->queueInLoop(std::bind(&TcpConnection::connectDestroted, conn));
+    ioLoop->queueInLoop(std::bind(&TcpConnection::connectDestroyed, conn));
 }

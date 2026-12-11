@@ -72,7 +72,7 @@ public:
 
     void connectEstablished();
 
-    void connectDestroted();
+    void connectDestroyed();
 
 private:
     enum StateE {
@@ -98,7 +98,8 @@ private:
 
     void shutdownInLoop();
 
-    void sendFileInLoop(int fileDescriptor, off_t offset, size_t count);
+    // file 封装待发送的文件 fd，shared_ptr 保证操作完成或废弃时 fd 被关闭
+    void sendFileInLoop(const std::shared_ptr<Socket> & file, off_t offset, size_t count);
 
     EventLoop * loop_;
 
@@ -131,4 +132,7 @@ private:
     Buffer inputBuffer_;
 
     Buffer outputBuffer_;
+
+    // 输出缓冲排空后待续传的 sendFile 任务（由 handleWrite 驱动）
+    std::function<void()> pendingFileSend_;
 };

@@ -3,19 +3,17 @@
 #include "Logger.hpp"
 
 #include <errno.h>
+#include <assert.h>
 #include <sys/epoll.h>
 #include <unistd.h>
 #include <string.h>
 
 // 与 Channel 中 index_ 成员变量相关，表示 Channel 与 Poller 之间的状态
-// Channel 尚未添加到 Poller
-const int kNew = -1;
+// Channel 尚未添加到 Poller（或已从 channels_ 中移除）
+static const int kNew = -1;
 
 // Channel 已经添加到 Poller
-const int kAdded = 1;
-
-// Channel 已经从 Poller 删除
-const int kDeleted = 2;
+static const int kAdded = 1;
 
 EPollPoller::EPollPoller(EventLoop * loop):
     Poller(loop), epollfd_(::epoll_create1(EPOLL_CLOEXEC)), events_(kInitEventListSize) {
@@ -59,30 +57,28 @@ Timestamp EPollPoller::poll(int timeoutMs, ChannelList * activeChannels) {
     return now;
 }
 
-// updateChannel 只是对 epoll 监听的 Channel 进行监听状态的更新
-// 并不会将 Channel 从 Poller 管理的 channels_ 中移除
-// 这意味着 channels_ 的大小要大于等于 Poller 实际监听的 Channel 数量
+// updateChannel 维护 channels_ 与 epoll 注册状态的一致性：
+// 当 Channel 不再关注任何事件时，执行 EPOLL_CTL_DEL 并从 channels_ 中擦除，
+// 避免 map 中长期残留指向已析构对象的悬垂 Channel*
 void EPollPoller::updateChannel(Channel * channel) {
     const int index = channel->index();
 
     LOG_INFO("func=%s => fd=%d events=%d index=%d\n", __FUNCTION__, channel->fd(), channel->events(), index);
 
-    if (index == kNew || index == kDeleted) {
-        if (index == kNew) {
-            int fd = channel->fd();
-            channels_[fd] = channel;
-        } else {
-            // kDeleted 的对象已经在 channel_ 中，无需处理
-        }
+    if (index == kNew) {
+        int fd = channel->fd();
+        channels_[fd] = channel;
 
         channel->set_index(kAdded);
         update(EPOLL_CTL_ADD, channel);
     } else {
+        assert(index == kAdded);
         int fd = channel->fd();
         // 当前 Channel 无感兴趣事件
         if (channel->isNoneEvent()) {
             update(EPOLL_CTL_DEL, channel);
-            channel->set_index(kDeleted);
+            channels_.erase(fd);
+            channel->set_index(kNew);
         } else {
             // 更新感兴趣事件集合
             update(EPOLL_CTL_MOD, channel);
