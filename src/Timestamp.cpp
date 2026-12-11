@@ -1,21 +1,28 @@
 #include "Timestamp.hpp"
 
+#include <sys/time.h>
 #include <time.h>
 
 Timestamp::Timestamp():
-    milliseconds_(0) {}
+    microSecondsSinceEpoch_(0) {}
 
 Timestamp::Timestamp(int64_t microSecondsSinceEpoch):
     microSecondsSinceEpoch_(microSecondsSinceEpoch) {
 }
 
 Timestamp Timestamp::now() {
-    return Timestamp(time(NULL));
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    int64_t microSecondsSinceEpoch =
+        static_cast<int64_t>(tv.tv_sec) * kMicroSecondsPerSecond + tv.tv_usec;
+    return Timestamp(microSecondsSinceEpoch);
 }
 
 std::string Timestamp::toString() const {
     char str[128] = { 0 };
-    tm * tm_time = localtime(&microSecondsSinceEpoch_);
+    time_t secondsSinceEpoch =
+        static_cast<time_t>(microSecondsSinceEpoch_ / kMicroSecondsPerSecond);
+    tm * tm_time = localtime(&secondsSinceEpoch);
 
     snprintf(str,
              sizeof(str) / sizeof(char),

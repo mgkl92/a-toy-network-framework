@@ -3,6 +3,8 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <assert.h>
+
 #include <stddef.h>
 
 using std::string;
@@ -67,7 +69,7 @@ public:
     // 从缓冲区中读取数据
     string retrieveAsString(size_t len) {
         // 有足够的可读数据
-        assert(len <= readableBytes()) 
+        assert(len <= readableBytes());
         std::string result(peek(), len);
         retrieve(len);
         return result;
