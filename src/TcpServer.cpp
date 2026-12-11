@@ -4,7 +4,9 @@
 
 #include <cstdio>
 #include <functional>
+#include <mutex>
 #include <netinet/in.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/socket.h>
 
@@ -44,6 +46,11 @@ void TcpServer::setThreadNum(int numThreads) {
 
 void TcpServer::start() {
     if (started_.fetch_add(1) == 0) {
+        // MSG_NOSIGNAL covers send()/writev() paths, but sendfile(2) has no
+        // MSG flag, so ignore SIGPIPE once as defense in depth
+        static std::once_flag s_sigpipeOnce;
+        std::call_once(s_sigpipeOnce, []() { ::signal(SIGPIPE, SIG_IGN); });
+
         threadPool_->start(threadInitCallback_);
         loop_->runInLoop(std::bind(&Acceptor::listen, acceptor_.get()));
     }

@@ -49,7 +49,12 @@ void TcpConnection::send(const std::string & buf) {
         if (loop_->isInLoopThread()) {
             sendInLoop(buf.c_str(), buf.size());
         } else {
-            loop_->runInLoop(std::bind(&TcpConnection::sendInLoop, this, buf.c_str(), buf.size()));
+            // cross-thread: the payload is copied into the lambda (the
+            // caller's string may die before the loop runs it), and the
+            // connection is kept alive via shared_from_this across the hop
+            loop_->runInLoop([conn = shared_from_this(), msg = buf]() {
+                conn->sendInLoop(msg.data(), msg.size());
+            });
         }
     }
 }
@@ -64,7 +69,7 @@ void TcpConnection::sendInLoop(const void * data, size_t len) {
     }
 
     if (!channel_->isWriting() && outputBuffer_.readableBytes() == 0) {
-        nwrote = ::write(channel_->fd(), data, len);
+        nwrote = ::send(channel_->fd(), data, len, MSG_NOSIGNAL);
         if (nwrote >= 0) {
             remaining = len - nwrote;
             if (remaining == 0 && writeCompleteCallback_) {

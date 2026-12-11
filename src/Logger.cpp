@@ -3,6 +3,7 @@
 #include "Timestamp.hpp"
 
 #include <iostream>
+#include <stdlib.h>
 
 // 单例模式
 // C++ 11 后保证静态成员变量的定义是线程安全的
@@ -36,4 +37,9 @@ void Logger::log(std::string msg) {
     }
 
     std::cout << prefix + Timestamp::now().toString() << " : " << msg << std::endl;
+
+    if (logLevel_ == FATAL) {
+        // FATAL must terminate the process; callers rely on it
+        ::abort();
+    }
 }
