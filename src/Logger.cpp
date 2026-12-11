@@ -17,11 +17,11 @@ void Logger::setLogLevel(int level) {
     logLevel_ = level;
 }
 
-// 打印日志信息
-void Logger::log(std::string msg) {
+// 打印日志信息，级别由调用方直接传入（避免共享状态的跨线程串扰）
+void Logger::log(std::string msg, int level) {
     std::string prefix = "";
 
-    switch (logLevel_) {
+    switch (level) {
     case INFO:
         prefix = "[INFO]";
         break;
@@ -38,7 +38,7 @@ void Logger::log(std::string msg) {
 
     std::cout << prefix + Timestamp::now().toString() << " : " << msg << std::endl;
 
-    if (logLevel_ == FATAL) {
+    if (level == FATAL) {
         // FATAL must terminate the process; callers rely on it
         ::abort();
     }

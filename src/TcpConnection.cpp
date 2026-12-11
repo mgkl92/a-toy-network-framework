@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <string>
+#include <assert.h>
 #include <string.h>
 #include <errno.h>
 #include <sys/types.h>
@@ -41,6 +42,9 @@ TcpConnection::TcpConnection(EventLoop * loop, const std::string & name, int soc
 }
 
 TcpConnection::~TcpConnection() {
+    // 连接必须经历 connectDestroyed/handleClose 才能析构
+    assert(state_ == kDisconnected);
+
     LOG_INFO("TcpConnection::dtor[%s] at fd=%d state=%d\n", name_.c_str(), channel_->fd(), (int)state_);
 }
 
@@ -60,6 +64,8 @@ void TcpConnection::send(const std::string & buf) {
 }
 
 void TcpConnection::sendInLoop(const void * data, size_t len) {
+    loop_->assertInLoopThread();
+
     ssize_t nwrote = 0;
     size_t remaining = len;
     bool faultError = false;
@@ -109,12 +115,16 @@ void TcpConnection::shutdown() {
 }
 
 void TcpConnection::shutdownInLoop() {
+    loop_->assertInLoopThread();
+
     if (!channel_->isWriting()) {
         socket_->shutdownWrite();
     }
 }
 
 void TcpConnection::connectEstablished() {
+    loop_->assertInLoopThread();
+
     setState(kConnected);
     channel_->tie(shared_from_this());
     channel_->enableReading();
@@ -125,6 +135,8 @@ void TcpConnection::connectEstablished() {
 }
 
 void TcpConnection::connectDestroyed() {
+    loop_->assertInLoopThread();
+
     if (state_ == kConnected) {
         setState(kDisconnected);
         channel_->disableAll();
@@ -136,6 +148,8 @@ void TcpConnection::connectDestroyed() {
 }
 
 void TcpConnection::handleRead(Timestamp receiveTime) {
+    loop_->assertInLoopThread();
+
     int savedErrno = 0;
     ssize_t n = inputBuffer_.readFd(channel_->fd(), &savedErrno);
 
@@ -157,6 +171,8 @@ void TcpConnection::handleRead(Timestamp receiveTime) {
 }
 
 void TcpConnection::handleWrite() {
+    loop_->assertInLoopThread();
+
     if (!channel_->isWriting()) {
         LOG_ERROR("TcpConnection fd=%d is down, no more writing", channel_->fd());
         return;
@@ -199,6 +215,8 @@ void TcpConnection::handleWrite() {
 }
 
 void TcpConnection::handleClose() {
+    loop_->assertInLoopThread();
+
     if (state_ == kDisconnected) {
         // 同一连接的多次事件（EPOLLERR + EPOLLHUP 等）可能重复触发
         return;
@@ -250,6 +268,8 @@ void TcpConnection::sendFile(int fileDescriptor, off_t offset, size_t count) {
 }
 
 void TcpConnection::sendFileInLoop(const std::shared_ptr<Socket> & file, off_t offset, size_t count) {
+    loop_->assertInLoopThread();
+
     if (state_ != kConnected) {
         LOG_ERROR("TcpConnection::sendFileInLoop - connection not usable, drop file send");
         return;

@@ -32,10 +32,16 @@ TcpServer::TcpServer(EventLoop * loop, const InetAddress & listenAddr, const std
 }
 
 TcpServer::~TcpServer() {
+    // connections_ 的不变式：只在 base loop 线程修改（newConnection/removeConnectionInLoop
+    // 均已断言），析构也必须满足同一前提
+    loop_->assertInLoopThread();
+
     for (auto & item : connections_) {
         TcpConnectionPtr conn(item.second);
         item.second.reset();
 
+        // 摘除指回 *this 的裸指针回调，server 先于连接销毁也不会 UAF
+        conn->setCloseCallback(CloseCallback());
         conn->getLoop()->runInLoop(std::bind(&TcpConnection::connectDestroyed, conn));
     }
 }
@@ -59,6 +65,8 @@ void TcpServer::start() {
 }
 
 void TcpServer::newConnection(int sockfd, const InetAddress & peerAddr) {
+    loop_->assertInLoopThread();
+
     EventLoop * ioLoop = threadPool_->getNextLoop();
 
     char buf[64] = { 0 };
@@ -93,6 +101,8 @@ void TcpServer::removeConnection(const TcpConnectionPtr & conn) {
 }
 
 void TcpServer::removeConnectionInLoop(const TcpConnectionPtr & conn) {
+    loop_->assertInLoopThread();
+
     LOG_INFO("TcpServer::removeConnectionInLoop [%s] - connection %s\n", name_.c_str(), conn->name().c_str());
 
     connections_.erase(conn->name());

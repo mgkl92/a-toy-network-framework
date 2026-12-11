@@ -18,14 +18,18 @@ class EventLoop;
 class Socket;
 
 class TcpConnection: NonCopyable, public std::enable_shared_from_this<TcpConnection> {
+    // 仅允许 TcpServer 创建/持有：堆上 + shared_ptr 是 shared_from_this 的前提，
+    // 栈上构造会让 enable_shared_from_this 成为 UB
+    friend class TcpServer;
+
 public:
-    TcpConnection(EventLoop * loop, const std::string & nameArg, int sockfd, const InetAddress & localAddr, const InetAddress & peerAddr);
-
-    ~TcpConnection();
-
     EventLoop * getLoop() const {
         return loop_;
     }
+
+    // 析构保持 public 以兼容 shared_ptr 内部 deleter 的实例化上下文；
+    // 构造已私有化，栈对象 / 裸 new 均不可行，只能由 TcpServer 产生
+    ~TcpConnection();
 
     const std::string & name() const {
         return name_;
@@ -75,6 +79,8 @@ public:
     void connectDestroyed();
 
 private:
+    TcpConnection(EventLoop * loop, const std::string & nameArg, int sockfd, const InetAddress & localAddr, const InetAddress & peerAddr);
+
     enum StateE {
         kConnecting,
         kConnected,
