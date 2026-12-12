@@ -1,6 +1,8 @@
 #include "doctest.h"
 #include "AnyAddress.hpp"
 
+using namespace mgkl;
+
 TEST_CASE("AnyAddress IPv4 construction and formatting") {
     AnyAddress addr(8080, "192.168.1.10");
 

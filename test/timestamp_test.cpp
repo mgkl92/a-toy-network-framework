@@ -4,6 +4,8 @@
 #include <regex>
 #include <string>
 
+using namespace mgkl;
+
 TEST_CASE("Timestamp default invalid, now valid") {
     Timestamp zero;
     CHECK_FALSE(zero.valid());

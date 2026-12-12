@@ -10,6 +10,8 @@
 #include <memory>
 #include <mutex>
 
+namespace mgkl {
+
 class Channel;
 class Poller;
 
@@ -98,3 +100,5 @@ private:
     // 保护对 pendingFunctor_ 的访问
     std::mutex mutex_;
 };
+
+}  // namespace mgkl

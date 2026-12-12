@@ -4,6 +4,8 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
+namespace mgkl {
+
 ssize_t Buffer::readFd(int fd, int * saveErrno) {
     // 64 kB
     char extrabuf[65536] = { 0 };
@@ -53,3 +55,5 @@ ssize_t Buffer::writeFd(int fd, int * saveErrno) {
 
     return n;
 }
+
+}  // namespace mgkl

@@ -1,9 +1,9 @@
 #pragma once
 
-#include <iostream>
 #include <string>
 
-using std::string;
+namespace mgkl {
+
 
 class Timestamp {
 public:
@@ -12,7 +12,7 @@ public:
     Timestamp();
     explicit Timestamp(int64_t microSecondsSinceEpoch);
     static Timestamp now();
-    string toString() const;
+    std::string toString() const;
 
     int64_t microSecondsSinceEpoch() const {
         return microSecondsSinceEpoch_;
@@ -25,3 +25,5 @@ public:
 private:
     int64_t microSecondsSinceEpoch_;
 };
+
+}  // namespace mgkl

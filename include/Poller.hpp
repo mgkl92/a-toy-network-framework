@@ -6,6 +6,8 @@
 #include <vector>
 #include <unordered_map>
 
+namespace mgkl {
+
 class Channel;
 class EventLoop;
 
@@ -36,3 +38,5 @@ private:
     // Poller 所属 EventLoop 对象
     EventLoop * ownerLoop_;
 };
+
+}  // namespace mgkl

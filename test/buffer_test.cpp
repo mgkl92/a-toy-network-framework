@@ -3,6 +3,8 @@
 
 #include <string>
 
+using namespace mgkl;
+
 TEST_CASE("Buffer initial state") {
     Buffer buf;
 

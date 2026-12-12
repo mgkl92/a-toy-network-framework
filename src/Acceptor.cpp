@@ -9,6 +9,8 @@
 #include <errno.h>
 #include <unistd.h>
 
+namespace mgkl {
+
 static int createNonblocking(sa_family_t family) {
     int sockfd = ::socket(family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_TCP);
 
@@ -68,3 +70,5 @@ void Acceptor::handleRead() {
         }
     }
 }
+
+}  // namespace mgkl

@@ -4,6 +4,8 @@
 
 #include <sys/epoll.h>
 
+namespace mgkl {
+
 // 空事件
 const int Channel::kNoneEvent = 0;
 
@@ -83,3 +85,5 @@ void Channel::handleEventWithGuard(Timestamp receiveTime) {
         }
     }
 }
+
+}  // namespace mgkl

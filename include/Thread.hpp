@@ -9,6 +9,8 @@
 #include <string>
 #include <atomic>
 
+namespace mgkl {
+
 class Thread: NonCopyable {
 public:
     // 后续通过 std::bind 进行参数绑定
@@ -58,3 +60,5 @@ private:
 
     static std::atomic_int numCreated_;
 };
+
+}  // namespace mgkl

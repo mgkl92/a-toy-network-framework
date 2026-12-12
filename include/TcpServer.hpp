@@ -15,6 +15,8 @@
 #include <functional>
 #include <atomic>
 
+namespace mgkl {
+
 class TcpServer {
 public:
     using ThreadInitCallback = std::function<void(EventLoop *)>;
@@ -86,3 +88,5 @@ private:
 
     ConnectionMap connections_;
 };
+
+}  // namespace mgkl

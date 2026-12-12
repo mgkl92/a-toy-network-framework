@@ -6,6 +6,8 @@
 #include <future>
 #include <thread>
 
+using namespace mgkl;
+
 TEST_CASE("runInLoop executes immediately on loop thread") {
     EventLoop loop;
     int hits = 0;

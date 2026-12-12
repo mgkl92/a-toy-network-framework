@@ -6,6 +6,8 @@
 #include <errno.h>
 #include <unistd.h>
 
+namespace mgkl {
+
 class AnyAddress;
 
 // 可安全重试的 errno（水平触发下等待下次事件即可）
@@ -71,3 +73,5 @@ public:
 private:
     const int sockfd_;
 };
+
+}  // namespace mgkl

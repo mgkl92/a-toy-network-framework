@@ -8,6 +8,8 @@
 #include <unistd.h>
 #include <string.h>
 
+namespace mgkl {
+
 // 与 Channel 中 index_ 成员变量相关，表示 Channel 与 Poller 之间的状态
 // Channel 尚未添加到 Poller（或已从 channels_ 中移除）
 static const int kNew = -1;
@@ -128,3 +130,5 @@ void EPollPoller::update(int operation, Channel * channel) {
         }
     }
 }
+
+}  // namespace mgkl

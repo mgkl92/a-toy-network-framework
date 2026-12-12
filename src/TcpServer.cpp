@@ -10,6 +10,8 @@
 #include <string.h>
 #include <sys/socket.h>
 
+namespace mgkl {
+
 static EventLoop * checkLoopNotNull(EventLoop * loop) {
     if (loop == nullptr) {
         LOG_FATAL("%s:%s:%d mainLoop is null!\n", __FILE__, __FUNCTION__, __LINE__);
@@ -109,3 +111,5 @@ void TcpServer::removeConnectionInLoop(const TcpConnectionPtr & conn) {
     EventLoop * ioLoop = conn->getLoop();
     ioLoop->queueInLoop(std::bind(&TcpConnection::connectDestroyed, conn));
 }
+
+}  // namespace mgkl

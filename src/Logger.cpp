@@ -5,6 +5,8 @@
 #include <iostream>
 #include <stdlib.h>
 
+namespace mgkl {
+
 // 单例模式
 // C++ 11 后保证静态成员变量的定义是线程安全的
 Logger & Logger::instance() {
@@ -38,3 +40,5 @@ void Logger::log(std::string msg, int level) {
         ::abort();
     }
 }
+
+}  // namespace mgkl

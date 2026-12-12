@@ -1,11 +1,15 @@
 #pragma once
 
 #include <arpa/inet.h>
+
+#include <cstring>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
 #include <string>
+
+namespace mgkl {
 
 // 协议族无关的网络地址封装（IPv4/IPv6/UNIX）
 // 取代仅支持 IPv4 的旧 InetAddress：以 sockaddr_storage 为存储，
@@ -58,3 +62,5 @@ private:
 
     sockaddr_storage storage_;
 };
+
+}  // namespace mgkl

@@ -4,6 +4,8 @@
 #include "Socket.hpp"
 #include "Channel.hpp"
 
+namespace mgkl {
+
 class EventLoop;
 class AnyAddress;
 
@@ -40,3 +42,5 @@ private:
     NewConnectionCallback NewConnectionCallback_;
     bool listenning_;
 };
+
+}  // namespace mgkl

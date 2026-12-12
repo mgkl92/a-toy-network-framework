@@ -7,8 +7,8 @@
 
 #include <stddef.h>
 
-using std::string;
-using std::vector;
+namespace mgkl {
+
 
 /**
  * | prependable bytes | readable bytes | writable bytes | 
@@ -67,7 +67,7 @@ public:
     }
 
     // 从缓冲区中读取数据
-    string retrieveAsString(size_t len) {
+    std::string retrieveAsString(size_t len) {
         // 有足够的可读数据
         assert(len <= readableBytes());
         std::string result(peek(), len);
@@ -75,7 +75,7 @@ public:
         return result;
     }
 
-    string retrieveAllAsString() {
+    std::string retrieveAllAsString() {
         return retrieveAsString(readableBytes());
     }
 
@@ -129,7 +129,9 @@ private:
         }
     }
 
-    vector<char> buffer_;
+    std::vector<char> buffer_;
     size_t readerIndex_;
     size_t writerIndex_;
 };
+
+}  // namespace mgkl

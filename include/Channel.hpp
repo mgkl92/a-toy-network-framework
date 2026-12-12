@@ -6,11 +6,11 @@
 #include <functional>
 #include <memory>
 
+namespace mgkl {
+
 // 使用前置类型声明，在实际 C++ 文件中包含相应的头文件，能够减少头文件内容的暴露
 class EventLoop;
 
-using std::move;
-using std::shared_ptr;
 
 /**
  * 封装 sockfd 和其感兴趣的 event, 如 EPOLLIN，EPOLLOUT 等
@@ -32,24 +32,24 @@ public:
 
     // 设置回调函数
     void setReadCallback(ReadEventCallback rcb) {
-        readCallback_ = move(rcb);
+        readCallback_ = std::move(rcb);
     }
 
     void setWriteCallback(EventCallBack wcb) {
-        writeCallback_ = move(wcb);
+        writeCallback_ = std::move(wcb);
     }
 
     void setCloseCallback(EventCallBack ccb) {
-        closeCallback_ = move(ccb);
+        closeCallback_ = std::move(ccb);
     }
 
     void setErrorCallback(EventCallBack ecb) {
-        errorCallback_ = move(ecb);
+        errorCallback_ = std::move(ecb);
     }
 
     // 防止当前 Channel 被手动移除后，Channel 对象还在执行回调函数
     // 使用 shared_ptr + weak_ptr 避免形成循环引用
-    void tie(const shared_ptr<void> &);
+    void tie(const std::shared_ptr<void> &);
 
     int fd() const {
         return fd_;
@@ -158,3 +158,5 @@ private:
     EventCallBack closeCallback_;
     EventCallBack errorCallback_;
 };
+
+}  // namespace mgkl

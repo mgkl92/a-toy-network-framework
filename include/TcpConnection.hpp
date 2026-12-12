@@ -14,6 +14,8 @@
 #include <string>
 #include <atomic>
 
+namespace mgkl {
+
 class Channel;
 class EventLoop;
 class Socket;
@@ -152,3 +154,5 @@ private:
     // 输出缓冲排空后待续传的 sendFile 任务（由 handleWrite 驱动）
     std::optional<FileSendTask> pendingFileSend_;
 };
+
+}  // namespace mgkl

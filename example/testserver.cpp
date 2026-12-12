@@ -3,6 +3,8 @@
 
 #include <string>
 
+using namespace mgkl;
+
 class EchoServer {
 public:
     EchoServer(EventLoop * loop, const AnyAddress & addr, const std::string & name):

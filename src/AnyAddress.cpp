@@ -4,6 +4,8 @@
 #include <cstring>
 #include <cstdio>
 
+namespace mgkl {
+
 AnyAddress::AnyAddress(uint16_t port, const std::string & ip) {
     ::memset(&storage_, 0, sizeof(storage_));
     initIpAndPort(port, ip.c_str());
@@ -96,3 +98,5 @@ uint16_t AnyAddress::toPort() const {
     }
     return 0;
 }
+
+}  // namespace mgkl
