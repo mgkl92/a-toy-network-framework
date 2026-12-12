@@ -1,5 +1,7 @@
 #include "AnyAddress.hpp"
 
+#include "Logger.hpp"
+
 #include <netdb.h>
 #include <cstring>
 #include <cstdio>
@@ -28,6 +30,8 @@ void AnyAddress::initIpAndPort(uint16_t port, const char * ip) {
         addr->sin6_port = ::htons(port);
         addr->sin6_addr = v6;
     } else {
+        // 非法 IP：显式告警后回退到本地回环（不静默降级，也不直接终止）
+        LOG_ERROR("AnyAddress: cannot parse ip '%s', falling back to 127.0.0.1", ip);
         struct sockaddr_in * addr = reinterpret_cast<struct sockaddr_in *>(&storage_);
         addr->sin_family = AF_INET;
         addr->sin_port = ::htons(port);
@@ -41,10 +45,10 @@ socklen_t AnyAddress::sockAddrLen() const {
         return sizeof(sockaddr_in);
     case AF_INET6:
         return sizeof(sockaddr_in6);
-    case AF_UNIX:
-        return sizeof(sockaddr_un);
     default:
-        return sizeof(storage_);
+        // AF_UNSPEC（默认构造未初始化）：返回 0 让误用者得到明确错误，
+        // 而不是一个垃圾长度
+        return 0;
     }
 }
 
@@ -57,9 +61,6 @@ std::string AnyAddress::toIp() const {
     } else if (family() == AF_INET6) {
         const struct sockaddr_in6 * addr = reinterpret_cast<const struct sockaddr_in6 *>(&storage_);
         ::inet_ntop(AF_INET6, &addr->sin6_addr, buf, sizeof(buf));
-    } else if (family() == AF_UNIX) {
-        const struct sockaddr_un * addr = reinterpret_cast<const struct sockaddr_un *>(&storage_);
-        return std::string(addr->sun_path);
     }
 
     return buf;

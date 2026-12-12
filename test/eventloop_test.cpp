@@ -22,8 +22,6 @@ TEST_CASE("quit before loop makes loop return immediately") {
 
     loop.quit();
     loop.loop();
-
-    CHECK_FALSE(loop.isLooping());
 }
 
 TEST_CASE("pending functors drained after quit") {

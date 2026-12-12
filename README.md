@@ -67,9 +67,10 @@ options, ctest), vendored doctest + 18-case unit suite, `AnyAddress`
 `namespace mgkl` + leak purge, `isRetryableErrno`/`ScopedFd`/`FileSendTask`
 refactors, repo-committed bench tools and `tsan_stress.sh`.
 
-**Data:** `tsan_stress.sh` passes end-to-end from a clean tree with
-**0 warnings** (unit + sendfile/backpressure/BYE/RST mixed rounds, 24-conn
-bench storm). Echo bench, Debug build, loopback: **172.6k req/s**,
+**Data:** `tsan_stress.sh` passes from a clean tree with **0 warnings across
+all captured sanitizer streams** (unit tests, fileserver fixture — sendfile /
+backpressure / BYE / RST mixed rounds — plus the 24-conn echo storm server and
+client logs). Echo bench, Debug build, loopback: **172.6k req/s**,
 p50 0.9µs / p99 3.7µs @200 conns.
 
 ### M1 — Kernel bug fixes (feat/m1)

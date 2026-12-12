@@ -62,10 +62,6 @@ public:
     // 程序性状态不变式用 assert()（仅 debug）。两套机制各有分工，见 README
     void assertInLoopThread();
 
-    bool isLooping() const {
-        return looping_;
-    }
-
 private:
     void handleRead();
 

@@ -1,6 +1,8 @@
 #include "doctest.h"
 #include "AnyAddress.hpp"
 
+#include <cstring>
+
 using namespace mgkl;
 
 TEST_CASE("AnyAddress IPv4 construction and formatting") {
@@ -35,4 +37,31 @@ TEST_CASE("AnyAddress default port 0 loopback") {
 
     CHECK(addr.isIPv4());
     CHECK(addr.toIp() == "127.0.0.1");
+}
+
+TEST_CASE("AnyAddress default construction is AF_UNSPEC and inert") {
+    AnyAddress addr;
+
+    CHECK_FALSE(addr.isIPv4());
+    CHECK_FALSE(addr.isIPv6());
+    CHECK(addr.sockAddrLen() == 0);
+    CHECK(addr.toPort() == 0);
+    CHECK(addr.toIpPort() == "<invalid>");
+}
+
+TEST_CASE("AnyAddress round-trip through sockaddr_storage") {
+    AnyAddress src(12345, "10.20.30.40");
+    sockaddr_storage copy;
+    ::memset(&copy, 0, sizeof(copy));
+    ::memcpy(&copy, src.getSockAddr(), src.sockAddrLen());
+
+    AnyAddress dst(copy);
+
+    CHECK(dst.isIPv4());
+    CHECK(dst.toIp() == "10.20.30.40");
+    CHECK(dst.toIpPort() == "10.20.30.40:12345");
+
+    AnyAddress mutated;
+    mutated.setSockAddr(copy);
+    CHECK(mutated.toIpPort() == "10.20.30.40:12345");
 }

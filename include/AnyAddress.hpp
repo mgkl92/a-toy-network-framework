@@ -5,13 +5,12 @@
 #include <cstring>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <sys/un.h>
 
 #include <string>
 
 namespace mgkl {
 
-// 协议族无关的网络地址封装（IPv4/IPv6/UNIX）
+// 协议族无关的网络地址封装（IPv4/IPv6）
 // 取代仅支持 IPv4 的旧 InetAddress：以 sockaddr_storage 为存储，
 // 尺寸/族信息随实体携带，调用点不再假设 sockaddr_in
 class AnyAddress {

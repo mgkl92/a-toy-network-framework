@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Reproducible sanitizer acceptance run: unit tests + mixed concurrent
 # workload (echo, sendfile, 4MB backpressure, graceful shutdown, RST closes)
-# under ThreadSanitizer. Exits non-zero on any TSan warning.
+# under a sanitizer build. EVERY sanitizer output stream (unit tests, both
+# servers, bench client) is captured into one log and grepped; exit is
+# non-zero on any warning.
 #
-# usage: bench/tsan_stress.sh [asan|tsan|none]   (default: tsan)
+# usage: bench/tsan_stress.sh [asan|ubsan|tsan]   (default: tsan)
 set -euo pipefail
 
 SAN="${1:-tsan}"
@@ -16,20 +18,29 @@ OPTS=()
 case "$SAN" in
     tsan) OPTS+=(-DENABLE_TSAN=1) ;;
     asan) OPTS+=(-DENABLE_ASAN=1) ;;
-    none) ;;
+    ubsan) OPTS+=(-DENABLE_UBSAN=1) ;;
+    *) echo "unknown sanitizer: $SAN" >&2; exit 2 ;;
 esac
+
+wait_port() {
+    for _ in $(seq 100); do
+        (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && return 0
+        sleep 0.1
+    done
+    return 1
+}
 
 echo "==> configure+build (${SAN})"
 cmake -S "$ROOT" -B "$BUILD" "${OPTS[@]}" >/dev/null
 cmake --build "$BUILD" -j"$(nproc)" >/dev/null
 
 echo "==> unit tests"
-"$BUILD/test/mgkl_tests" -s compact >/dev/null
+"$BUILD/test/mgkl_tests" 2>>"$LOG" >/dev/null
 
 echo "==> mixed concurrent workload"
-"$BUILD/bench/mgkl_fileserver" 18081 >"$LOG" 2>&1 &
+"$BUILD/bench/mgkl_fileserver" 18081 >>"$LOG" 2>&1 &
 SRV=$!
-sleep 1
+wait_port 18081 || { echo "fileserver failed to start" >&2; exit 1; }
 
 for round in 1 2 3; do
     PIDS=()
@@ -66,17 +77,18 @@ PY
     wait "${PIDS[@]}"
 done
 
-"$BUILD/bench/mgkl_echo_bench" server --port 18090 --threads 2 >/dev/null 2>&1 &
+"$BUILD/bench/mgkl_echo_bench" server --port 18090 --threads 2 >>"$LOG" 2>&1 &
 BSRV=$!
-sleep 1
-"$BUILD/bench/mgkl_echo_bench" client --port 18090 --conns 24 --size 256 --duration 3 --rst >/dev/null
+wait_port 18090 || { echo "bench server failed to start" >&2; exit 1; }
+"$BUILD/bench/mgkl_echo_bench" client --port 18090 --conns 24 --size 256 --duration 3 --rst >>"$LOG" 2>&1
 kill "$BSRV" 2>/dev/null || true
+kill "$SRV" 2>/dev/null || true
 
 sleep 1
 echo "==> sanitizer report"
-if grep -q "WARNING: ThreadSanitizer" "$LOG" 2>/dev/null || grep -q "ERROR: AddressSanitizer" "$LOG" 2>/dev/null; then
-    grep -E "WARNING: ThreadSanitizer|ERROR: AddressSanitizer" "$LOG" | sort | uniq -c
-    echo "STRESS: FAIL"
+if grep -qE "WARNING: ThreadSanitizer|ERROR: AddressSanitizer|runtime error:" "$LOG"; then
+    grep -E "WARNING: ThreadSanitizer|ERROR: AddressSanitizer|runtime error:" "$LOG" | sort | uniq -c
+    echo "STRESS: FAIL (${SAN})"
     exit 1
 fi
-echo "STRESS: PASS (0 sanitizer warnings)"
+echo "STRESS: PASS (${SAN}: all captured streams warning-free)"
