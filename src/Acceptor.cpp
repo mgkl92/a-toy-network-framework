@@ -13,6 +13,7 @@ static int createNonblocking() {
     int sockfd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_TCP);
 
     if (sockfd < 0) {
+        LOG_FATAL("%s:%s:%d socket create fail errno:%d\n", __FILE__, __FUNCTION__, __LINE__, errno);
     }
 
     return sockfd;
@@ -24,7 +25,8 @@ Acceptor::Acceptor(EventLoop * loop, const InetAddress & listenAddr, bool reusep
     acceptChannel_(loop, acceptSocket_.fd()),
     listenning_(false) {
     acceptSocket_.setReuseAddr(true);
-    acceptSocket_.setResuePort(true);
+    // reuseport 由调用方（TcpServer::Option）决定，此前被硬编码为 true
+    acceptSocket_.setResuePort(reuseport);
     acceptSocket_.bindAddress(listenAddr);
 
     // TcpServer::start() -> Acceptor.listen()
@@ -57,9 +59,12 @@ void Acceptor::handleRead() {
             ::close(connfd);
         }
     } else {
-        LOG_ERROR("%s:%s:%d accept err:%d\n", __FILE__, __FUNCTION__, __LINE__, errno);
-        if (errno == EMFILE) {
-            LOG_ERROR("%s:%s:%d sockfd reached limit\n", __FILE__, __FUNCTION__, __LINE__);
+        // 水平触发下 EAGAIN/EINTR 属正常竞态，不作为错误刷屏
+        if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            LOG_ERROR("%s:%s:%d accept err:%d\n", __FILE__, __FUNCTION__, __LINE__, errno);
+            if (errno == EMFILE) {
+                LOG_ERROR("%s:%s:%d sockfd reached limit\n", __FILE__, __FUNCTION__, __LINE__);
+            }
         }
     }
 }
