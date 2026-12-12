@@ -110,7 +110,10 @@ void TcpConnection::sendInLoop(const void * data, size_t len) {
 void TcpConnection::shutdown() {
     if (state_ == kConnected) {
         setState(kDisconnecting);
-        loop_->runInLoop(std::bind(&TcpConnection::shutdownInLoop, this));
+        // pin the connection across the thread hop, same policy as send()
+        loop_->runInLoop([conn = shared_from_this()] {
+            conn->shutdownInLoop();
+        });
     }
 }
 

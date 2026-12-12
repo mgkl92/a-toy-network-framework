@@ -41,3 +41,6 @@ atomic log level).
 **Evidence:** mixed concurrent workload (file sends, backpressured big sends,
 abrupt RST closes — 24 connections over 3 rounds) under ThreadSanitizer:
 **0 warnings**, server alive, sendfile output md5-identical, echo intact.
+Note: the sanitizer/build options and a reproducible stress harness are an M2
+deliverable; the M1 run used a throwaway fixture (`-fsanitize=thread`, manual
+build).
