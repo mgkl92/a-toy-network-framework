@@ -1,11 +1,15 @@
 #include "Logger.hpp"
 
+#include "CurrentThread.hpp"
 #include "Timestamp.hpp"
 
-#include <iostream>
+#include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 namespace mgkl {
+
+std::atomic<int> Logger::s_threshold { INFO };
 
 // 单例模式
 // C++ 11 后保证静态成员变量的定义是线程安全的
@@ -14,11 +18,38 @@ Logger & Logger::instance() {
     return logger;
 }
 
-// 打印日志信息，级别由调用方直接传入（避免共享状态的跨线程串扰）
+void Logger::setThreshold(int level) {
+    s_threshold = level;
+}
+
+int Logger::threshold() {
+    return s_threshold;
+}
+
+void Logger::setSink(Sink sink) {
+    std::lock_guard<std::mutex> lock(sinkMutex_);
+    sink_ = std::move(sink);
+}
+
+void Logger::defaultSink(const char * line, int len, bool immediate) {
+    fwrite(line, 1, len, stdout);
+
+    if (immediate) {
+        fflush(stdout);
+    }
+}
+
 void Logger::log(std::string msg, int level) {
-    std::string prefix = "";
+    if (level < s_threshold) {
+        return;
+    }
+
+    const char * prefix = "";
 
     switch (level) {
+    case DEBUG:
+        prefix = "[DEBUG]";
+        break;
     case INFO:
         prefix = "[INFO]";
         break;
@@ -28,12 +59,32 @@ void Logger::log(std::string msg, int level) {
     case FATAL:
         prefix = "[FATAL]";
         break;
-    case DEBUG:
-        prefix = "[DEBUG]";
-        break;
     }
 
-    std::cout << prefix + Timestamp::now().toString() << " : " << msg << std::endl;
+    char head[64] = { 0 };
+    int headLen = ::snprintf(head, sizeof(head), "%s%s [%d:%d] ", prefix,
+                             Timestamp::now().toString().c_str(),
+                             static_cast<int>(::getpid()),
+                             CurrentThread::tid());
+
+    std::string line(head, headLen > 0 ? static_cast<size_t>(headLen) : 0);
+    line += msg;
+
+    if (!line.empty() && line.back() != '\n') {
+        line.push_back('\n');
+    }
+
+    Sink sink;
+    {
+        std::lock_guard<std::mutex> lock(sinkMutex_);
+        sink = sink_;
+    }
+
+    if (sink) {
+        sink(line.data(), static_cast<int>(line.size()), level == FATAL);
+    } else {
+        defaultSink(line.data(), static_cast<int>(line.size()), level == FATAL);
+    }
 
     if (level == FATAL) {
         // FATAL must terminate the process; callers rely on it

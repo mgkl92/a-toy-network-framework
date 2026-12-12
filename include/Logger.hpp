@@ -2,6 +2,9 @@
 
 #include "NonCopyable.hpp"
 
+#include <atomic>
+#include <functional>
+#include <mutex>
 #include <string>
 
 namespace mgkl {
@@ -48,20 +51,39 @@ namespace mgkl {
 #define LOG_DEBUG(logmsgFormat, ...)
 #endif
 
-// 定义日志级别
+// 定义日志级别（数值即严重程度，用于阈值过滤）
 enum LogLevel {
+    DEBUG = 0,
     INFO,
     ERROR,
-    FATAL,
-    DEBUG
+    FATAL
 };
 
 class Logger: NonCopyable {
 public:
+    // sink(immediate): immediate=true 时要求立刻可见（FATAL 前）
+    using Sink = std::function<void(const char * line, int len, bool immediate)>;
+
     static Logger & instance();
 
-    // 级别由宏直接传入（跨线程不再有 set-then-read 串扰）
+    // 启动期设置一次；传 nullptr 恢复默认 stdout
+    void setSink(Sink sink);
+
+    // 低于阈值的日志整行丢弃（含格式化前的字符串构建成本已省去，宏仍格式化一次，玩具级取舍）
+    static void setThreshold(int level);
+    static int threshold();
+
     void log(std::string mgs, int level);
+
+    static void defaultSink(const char * line, int len, bool immediate);
+
+private:
+    Logger() = default;
+
+    static std::atomic<int> s_threshold;
+
+    std::mutex sinkMutex_;
+    Sink sink_;
 };
 
 }  // namespace mgkl

@@ -1,0 +1,62 @@
+#pragma once
+
+#include "LogFile.hpp"
+#include "NonCopyable.hpp"
+
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace mgkl {
+
+class EventLoop;
+
+// muduo 风格异步日志：前台线程把日志行写进当前缓冲，
+// 专用后端线程在缓冲满或 3s 超时后 swap 出来批量落盘
+class AsyncLogging: NonCopyable {
+public:
+    AsyncLogging(const std::string & dir, const std::string & basename,
+                 int64_t maxBytes = 256 * 1024 * 1024);
+
+    ~AsyncLogging();
+
+    void start();
+
+    // 停止并冲刷全部缓冲
+    void stop();
+
+    // 任意线程可调
+    void append(const char * line, size_t len);
+
+    // 按天滚动：由指定 loop 的墙钟定时器驱动（loop 线程调用）
+    void enableDailyRoll(EventLoop * loop);
+
+    bool running() const {
+        return running_;
+    }
+
+private:
+    void threadFunc();
+
+    static constexpr size_t kFrontBufferBytes = 4 * 1024;
+    static constexpr size_t kLargeBufferBytes = 64 * 1024;
+    static constexpr int kInitialSpares = 4;
+
+    LogFile file_;
+    std::atomic_bool running_;
+    std::thread thread_;
+
+    std::mutex mutex_;
+    std::condition_variable condFull_;   // 前端 -> 后端：有满缓冲
+    std::condition_variable condQuit_;   // 后端 -> stop()：已收尾
+
+    std::string curBuffer_;              // 前端缓冲
+    std::vector<std::string> doneBuffers_;  // 写满待落盘
+    std::vector<std::string> spareBuffers_;   // 落盘后回收复用
+    std::atomic_size_t numFlushed_ { 0 };
+};
+
+}  // namespace mgkl
