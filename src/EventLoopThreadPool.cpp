@@ -40,7 +40,7 @@ EventLoop * EventLoopThreadPool::getNextLoop() {
         loop = loops_[next_];
         ++next_;
 
-        if (next_ >= loops_.size()) {
+        if (static_cast<size_t>(next_) >= loops_.size()) {
             next_ = 0;
         }
     }

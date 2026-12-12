@@ -39,7 +39,7 @@ Timestamp EPollPoller::poll(int timeoutMs, ChannelList * activeChannels) {
         fillActiveChannels(numEvents, activeChannels);
 
         // 由 Poller 监听的所有事件均发生！
-        if (numEvents == events_.size()) {
+        if (numEvents == static_cast<int>(events_.size())) {
             // 扩容
             events_.resize(events_.size() * 2);
         }

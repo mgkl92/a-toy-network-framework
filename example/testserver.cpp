@@ -28,7 +28,7 @@ private:
         }
     }
 
-    void onMessage(const TcpConnectionPtr & conn, Buffer * buf, Timestamp time) {
+    void onMessage(const TcpConnectionPtr & conn, Buffer * buf, [[maybe_unused]] Timestamp time) {
         std::string msg = buf->retrieveAllAsString();
         conn->send(msg);
     }
@@ -37,7 +37,7 @@ private:
     EventLoop * loop_;
 };
 
-int main(int argc, char const * argv[]) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char const * argv[]) {
     EventLoop loop;
     InetAddress addr(8080);
 

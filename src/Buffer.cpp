@@ -30,7 +30,7 @@ ssize_t Buffer::readFd(int fd, int * saveErrno) {
 
     if (n < 0) {
         *saveErrno = errno;
-    } else if (n <= writable) {
+    } else if (static_cast<size_t>(n) <= writable) {
         writerIndex_ += n;
     } else {
         // extrabuf 中也写入了数据

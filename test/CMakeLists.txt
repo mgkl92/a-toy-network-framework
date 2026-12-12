@@ -1,0 +1,12 @@
+add_executable(mgkl_tests
+    main.cpp
+    buffer_test.cpp
+    timestamp_test.cpp
+    eventloop_test.cpp
+)
+
+target_include_directories(mgkl_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mgkl_tests PRIVATE mgkl::core)
+
+add_test(NAME unit COMMAND mgkl_tests)
+add_test(NAME unit.dryrun COMMAND mgkl_tests --list-test-cases)
