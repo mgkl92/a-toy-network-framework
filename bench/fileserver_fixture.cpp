@@ -2,6 +2,7 @@
 // content is a deterministic pattern so no external md5 is needed
 #include "TcpServer.hpp"
 #include "Buffer.hpp"
+#include "SignalSource.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -53,6 +54,12 @@ int main(int argc, char ** argv) {
     });
 
     server.start();
+
+    // signalfd：SIGINT/SIGTERM 经事件循环优雅退出
+    SignalSource shutdown(&loop, { SIGINT, SIGTERM }, [&loop](int) {
+        loop.quit();
+    });
+
     loop.loop();
     return 0;
 }

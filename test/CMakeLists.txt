@@ -5,6 +5,7 @@ add_executable(mgkl_tests
     address_test.cpp
     timer_test.cpp
     asynclog_test.cpp
+    signal_test.cpp
     eventloop_test.cpp
 )
 
