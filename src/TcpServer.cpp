@@ -54,6 +54,10 @@ void TcpServer::setThreadNum(int numThreads) {
     threadPool_->setThreadNum(numThreads_);
 }
 
+AnyAddress TcpServer::listenAddress() const {
+    return acceptor_->address();
+}
+
 void TcpServer::start() {
     if (started_.fetch_add(1) == 0) {
         // MSG_NOSIGNAL covers send()/writev() paths, but sendfile(2) has no
