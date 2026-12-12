@@ -3,6 +3,8 @@
 #include <unistd.h>
 #include <sys/syscall.h>
 
+namespace mgkl {
+
 namespace CurrentThread {
     extern __thread int t_cachedTid;
 
@@ -16,3 +18,5 @@ namespace CurrentThread {
         return t_cachedTid;
     }
 } // namespace CurrentThread
+
+}  // namespace mgkl

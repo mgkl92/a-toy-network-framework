@@ -10,11 +10,13 @@
 #include <errno.h>
 #include <memory>
 
+namespace mgkl {
+
 // one Loop per Thread
 static __thread EventLoop * t_loopInThisThread = nullptr;
 
 // 默认超时时间：10s
-const int kPollTimeMs = 10000;
+static const int kPollTimeMs = 10000;
 
 // 创建 wakeupFd 用来唤醒 Sub Reactor 来处理新的 Channel
 int createEventfd() {
@@ -168,3 +170,5 @@ void EventLoop::doPendingFunctors() {
 
     callingPendingFunctors_ = false;
 }
+
+}  // namespace mgkl

@@ -1,5 +1,5 @@
 #include "Socket.hpp"
-#include "InetAddress.hpp"
+#include "AnyAddress.hpp"
 #include "Logger.hpp"
 
 #include <asm-generic/socket.h>
@@ -10,12 +10,14 @@
 #include <string.h>
 #include <netinet/tcp.h>
 
+namespace mgkl {
+
 Socket::~Socket() {
     ::close(sockfd_);
 }
 
-void Socket::bindAddress(const InetAddress & localAddr) {
-    if (0 != ::bind(sockfd_, (sockaddr *)localAddr.getSockAddr(), sizeof(sockaddr_in))) {
+void Socket::bindAddress(const AnyAddress & localAddr) {
+    if (0 != ::bind(sockfd_, localAddr.getSockAddr(), localAddr.sockAddrLen())) {
         LOG_FATAL("bind sockfd:%d fail\n", sockfd_);
     }
 }
@@ -26,8 +28,8 @@ void Socket::listen() {
     }
 }
 
-int Socket::accept(InetAddress * peerAddr) {
-    sockaddr_in addr;
+int Socket::accept(AnyAddress * peerAddr) {
+    sockaddr_storage addr;
     socklen_t len = sizeof(addr);
 
     ::memset(&addr, 0, sizeof(addr));
@@ -65,3 +67,5 @@ void Socket::setKeepAlive(bool on) {
     int optval = on ? 1 : 0;
     ::setsockopt(sockfd_, SOL_SOCKET, SO_KEEPALIVE, &optval, sizeof(optval));
 }
+
+}  // namespace mgkl

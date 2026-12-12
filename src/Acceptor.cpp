@@ -1,6 +1,6 @@
 #include "Acceptor.hpp"
 #include "Logger.hpp"
-#include "InetAddress.hpp"
+#include "AnyAddress.hpp"
 #include "Socket.hpp"
 
 #include <netinet/in.h>
@@ -9,8 +9,10 @@
 #include <errno.h>
 #include <unistd.h>
 
-static int createNonblocking() {
-    int sockfd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_TCP);
+namespace mgkl {
+
+static int createNonblocking(sa_family_t family) {
+    int sockfd = ::socket(family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_TCP);
 
     if (sockfd < 0) {
         LOG_FATAL("%s:%s:%d socket create fail errno:%d\n", __FILE__, __FUNCTION__, __LINE__, errno);
@@ -19,9 +21,9 @@ static int createNonblocking() {
     return sockfd;
 }
 
-Acceptor::Acceptor(EventLoop * loop, const InetAddress & listenAddr, bool reuseport):
+Acceptor::Acceptor(EventLoop * loop, const AnyAddress & listenAddr, bool reuseport):
     loop_(loop),
-    acceptSocket_(createNonblocking()),
+    acceptSocket_(createNonblocking(listenAddr.family())),
     acceptChannel_(loop, acceptSocket_.fd()),
     listenning_(false) {
     acceptSocket_.setReuseAddr(true);
@@ -48,7 +50,7 @@ void Acceptor::listen() {
 
 // 读事件发生 -> 新用户连接
 void Acceptor::handleRead() {
-    InetAddress peerAddr;
+    AnyAddress peerAddr;
     int connfd = acceptSocket_.accept(&peerAddr);
 
     if (connfd >= 0) {
@@ -59,8 +61,8 @@ void Acceptor::handleRead() {
             ::close(connfd);
         }
     } else {
-        // 水平触发下 EAGAIN/EINTR 属正常竞态，不作为错误刷屏
-        if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+        // 水平触发下可重试 errno 属正常竞态，不作为错误刷屏
+        if (!isRetryableErrno(errno)) {
             LOG_ERROR("%s:%s:%d accept err:%d\n", __FILE__, __FUNCTION__, __LINE__, errno);
             if (errno == EMFILE) {
                 LOG_ERROR("%s:%s:%d sockfd reached limit\n", __FILE__, __FUNCTION__, __LINE__);
@@ -68,3 +70,5 @@ void Acceptor::handleRead() {
         }
     }
 }
+
+}  // namespace mgkl

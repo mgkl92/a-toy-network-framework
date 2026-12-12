@@ -2,7 +2,7 @@
 
 #include "Callbacks.hpp"
 #include "NonCopyable.hpp"
-#include "InetAddress.hpp"
+#include "AnyAddress.hpp"
 #include "Buffer.hpp"
 #include "Timestamp.hpp"
 #include "Channel.hpp"
@@ -10,8 +10,11 @@
 #include "Socket.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <atomic>
+
+namespace mgkl {
 
 class Channel;
 class EventLoop;
@@ -35,11 +38,11 @@ public:
         return name_;
     }
 
-    const InetAddress & localAddress() const {
+    const AnyAddress & localAddress() const {
         return localAddr_;
     }
 
-    const InetAddress & peerAddress() const {
+    const AnyAddress & peerAddress() const {
         return peerAddr_;
     }
 
@@ -79,7 +82,14 @@ public:
     void connectDestroyed();
 
 private:
-    TcpConnection(EventLoop * loop, const std::string & nameArg, int sockfd, const InetAddress & localAddr, const InetAddress & peerAddr);
+    // 待发送文件任务（offset/count 描述剩余部分，file 负责 fd 生命周期）
+    struct FileSendTask {
+        std::shared_ptr<ScopedFd> file;
+        off_t offset;
+        size_t count;
+    };
+
+    TcpConnection(EventLoop * loop, const std::string & nameArg, int sockfd, const AnyAddress & localAddr, const AnyAddress & peerAddr);
 
     enum StateE {
         kConnecting,
@@ -105,7 +115,9 @@ private:
     void shutdownInLoop();
 
     // file 封装待发送的文件 fd，shared_ptr 保证操作完成或废弃时 fd 被关闭
-    void sendFileInLoop(const std::shared_ptr<Socket> & file, off_t offset, size_t count);
+    void sendFileInLoop(const FileSendTask & task);
+
+    void deferFileSend(const FileSendTask & task);
 
     EventLoop * loop_;
 
@@ -119,9 +131,9 @@ private:
 
     std::unique_ptr<Channel> channel_;
 
-    const InetAddress localAddr_;
+    const AnyAddress localAddr_;
 
-    const InetAddress peerAddr_;
+    const AnyAddress peerAddr_;
 
     ConnectionCallback connectionCallback_;
 
@@ -140,5 +152,7 @@ private:
     Buffer outputBuffer_;
 
     // 输出缓冲排空后待续传的 sendFile 任务（由 handleWrite 驱动）
-    std::function<void()> pendingFileSend_;
+    std::optional<FileSendTask> pendingFileSend_;
 };
+
+}  // namespace mgkl

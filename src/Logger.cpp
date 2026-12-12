@@ -5,16 +5,13 @@
 #include <iostream>
 #include <stdlib.h>
 
+namespace mgkl {
+
 // 单例模式
 // C++ 11 后保证静态成员变量的定义是线程安全的
 Logger & Logger::instance() {
     static Logger logger;
     return logger;
-}
-
-// 设置日志级别
-void Logger::setLogLevel(int level) {
-    logLevel_ = level;
 }
 
 // 打印日志信息，级别由调用方直接传入（避免共享状态的跨线程串扰）
@@ -43,3 +40,5 @@ void Logger::log(std::string msg, int level) {
         ::abort();
     }
 }
+
+}  // namespace mgkl

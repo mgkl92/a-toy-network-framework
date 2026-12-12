@@ -5,6 +5,8 @@
 #include <memory>
 #include <semaphore.h>
 
+namespace mgkl {
+
 std::atomic_int Thread::numCreated_(0);
 
 Thread::Thread(ThreadFunc func, const std::string & name):
@@ -59,3 +61,5 @@ void Thread::setDefaultName() {
         name_ = buf;
     }
 }
+
+}  // namespace mgkl

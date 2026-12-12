@@ -3,9 +3,11 @@
 
 #include <string>
 
+using namespace mgkl;
+
 class EchoServer {
 public:
-    EchoServer(EventLoop * loop, const InetAddress & addr, const std::string & name):
+    EchoServer(EventLoop * loop, const AnyAddress & addr, const std::string & name):
         server_(loop, addr, name),
         loop_(loop) {
         server_.setConnectionCallback(std::bind(&EchoServer::onConnection, this, std::placeholders::_1));
@@ -28,7 +30,7 @@ private:
         }
     }
 
-    void onMessage(const TcpConnectionPtr & conn, Buffer * buf, Timestamp time) {
+    void onMessage(const TcpConnectionPtr & conn, Buffer * buf, [[maybe_unused]] Timestamp time) {
         std::string msg = buf->retrieveAllAsString();
         conn->send(msg);
     }
@@ -37,9 +39,9 @@ private:
     EventLoop * loop_;
 };
 
-int main(int argc, char const * argv[]) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char const * argv[]) {
     EventLoop loop;
-    InetAddress addr(8080);
+    AnyAddress addr(8080);
 
     EchoServer server(&loop, addr, "EchoServer");
 

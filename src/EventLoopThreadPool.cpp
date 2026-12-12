@@ -4,6 +4,8 @@
 
 #include <memory>
 
+namespace mgkl {
+
 EventLoopThreadPool::EventLoopThreadPool(EventLoop * baseLoop, const std::string & name):
     baseLoop_(baseLoop), name_(name), started_(false), numThreads_(0), next_(0) {
 }
@@ -40,7 +42,7 @@ EventLoop * EventLoopThreadPool::getNextLoop() {
         loop = loops_[next_];
         ++next_;
 
-        if (next_ >= loops_.size()) {
+        if (static_cast<size_t>(next_) >= loops_.size()) {
             next_ = 0;
         }
     }
@@ -57,3 +59,5 @@ std::vector<EventLoop *> EventLoopThreadPool::getAllLoops() {
         return loops_;
     }
 }
+
+}  // namespace mgkl
