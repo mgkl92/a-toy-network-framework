@@ -2,6 +2,7 @@ add_executable(mgkl_tests
     main.cpp
     buffer_test.cpp
     timestamp_test.cpp
+    address_test.cpp
     eventloop_test.cpp
 )
 

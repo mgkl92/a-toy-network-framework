@@ -5,7 +5,7 @@
 
 class EchoServer {
 public:
-    EchoServer(EventLoop * loop, const InetAddress & addr, const std::string & name):
+    EchoServer(EventLoop * loop, const AnyAddress & addr, const std::string & name):
         server_(loop, addr, name),
         loop_(loop) {
         server_.setConnectionCallback(std::bind(&EchoServer::onConnection, this, std::placeholders::_1));
@@ -39,7 +39,7 @@ private:
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char const * argv[]) {
     EventLoop loop;
-    InetAddress addr(8080);
+    AnyAddress addr(8080);
 
     EchoServer server(&loop, addr, "EchoServer");
 

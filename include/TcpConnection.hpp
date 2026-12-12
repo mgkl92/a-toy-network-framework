@@ -2,7 +2,7 @@
 
 #include "Callbacks.hpp"
 #include "NonCopyable.hpp"
-#include "InetAddress.hpp"
+#include "AnyAddress.hpp"
 #include "Buffer.hpp"
 #include "Timestamp.hpp"
 #include "Channel.hpp"
@@ -36,11 +36,11 @@ public:
         return name_;
     }
 
-    const InetAddress & localAddress() const {
+    const AnyAddress & localAddress() const {
         return localAddr_;
     }
 
-    const InetAddress & peerAddress() const {
+    const AnyAddress & peerAddress() const {
         return peerAddr_;
     }
 
@@ -87,7 +87,7 @@ private:
         size_t count;
     };
 
-    TcpConnection(EventLoop * loop, const std::string & nameArg, int sockfd, const InetAddress & localAddr, const InetAddress & peerAddr);
+    TcpConnection(EventLoop * loop, const std::string & nameArg, int sockfd, const AnyAddress & localAddr, const AnyAddress & peerAddr);
 
     enum StateE {
         kConnecting,
@@ -129,9 +129,9 @@ private:
 
     std::unique_ptr<Channel> channel_;
 
-    const InetAddress localAddr_;
+    const AnyAddress localAddr_;
 
-    const InetAddress peerAddr_;
+    const AnyAddress peerAddr_;
 
     ConnectionCallback connectionCallback_;
 

@@ -21,7 +21,7 @@ static EventLoop * checkLoopNotNull(EventLoop * loop) {
     return loop;
 }
 
-TcpConnection::TcpConnection(EventLoop * loop, const std::string & name, int sockfd, const InetAddress & localAddr, const InetAddress & peerAddr):
+TcpConnection::TcpConnection(EventLoop * loop, const std::string & name, int sockfd, const AnyAddress & localAddr, const AnyAddress & peerAddr):
     loop_(checkLoopNotNull(loop)),
     name_(name),
     state_(kConnecting),

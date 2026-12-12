@@ -2,7 +2,7 @@
 
 #include "EventLoop.hpp"
 #include "Acceptor.hpp"
-#include "InetAddress.hpp"
+#include "AnyAddress.hpp"
 #include "NonCopyable.hpp"
 #include "EventLoopThreadPool.hpp"
 #include "Callbacks.hpp"
@@ -25,7 +25,7 @@ public:
     };
 
     TcpServer(EventLoop * loop,
-              const InetAddress & listenAddr,
+              const AnyAddress & listenAddr,
               const std::string & namArg,
               Option option = kNoReusePort);
 
@@ -52,7 +52,7 @@ public:
     void start();
 
 private:
-    void newConnection(int sockfd, const InetAddress & peerAddr);
+    void newConnection(int sockfd, const AnyAddress & peerAddr);
 
     void removeConnection(const TcpConnectionPtr & connection);
 

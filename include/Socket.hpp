@@ -1,12 +1,12 @@
 #pragma once
 
-#include "InetAddress.hpp"
+#include "AnyAddress.hpp"
 #include "NonCopyable.hpp"
 
 #include <errno.h>
 #include <unistd.h>
 
-class InetAddress;
+class AnyAddress;
 
 // 可安全重试的 errno（水平触发下等待下次事件即可）
 inline bool isRetryableErrno(int e) {
@@ -46,12 +46,12 @@ public:
     }
 
     // 绑定 sockfd
-    void bindAddress(const InetAddress & localaddr);
+    void bindAddress(const AnyAddress & localaddr);
 
     void listen();
 
     // 接受连接
-    int accept(InetAddress * peeraddr);
+    int accept(AnyAddress * peeraddr);
 
     // 设置半关闭状态
     void shutdownWrite();
