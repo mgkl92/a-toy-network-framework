@@ -3,6 +3,7 @@
 #include "NonCopyable.hpp"
 #include "Timestamp.hpp"
 #include "CurrentThread.hpp"
+#include "TimeWheel.hpp"
 
 #include <functional>
 #include <vector>
@@ -62,8 +63,31 @@ public:
     // 程序性状态不变式用 assert()（仅 debug）。两套机制各有分工，见 README
     void assertInLoopThread();
 
+    // ---- 定时器门面（均要求 loop 线程调用，语义与 muduo 对齐）----
+    using TimerId = TimeWheel::TimerId;
+    static constexpr TimerId kInvalidTimer = TimeWheel::kInvalidTimerId;
+
+    TimerId runAfter(double delaySeconds, Functor cb);
+
+    // intervalSeconds 周期重复；回调内 cancelTimer(id) 可终止后续
+    TimerId runEvery(double intervalSeconds, Functor cb);
+
+    TimerId runAt(Timestamp when, Functor cb);
+
+    void cancelTimer(TimerId id);
+
+    // ---- 墙钟调度（系统本地时区；每次重排时重新计算，DST 安全）----
+    // dayMask: bit0=周日...bit6=周六，0 视为每天；day=0 表示月末
+    TimerId runDailyAt(int hour, int min, int sec, Functor cb);
+    TimerId runWeeklyAt(int dayMask, int hour, int min, int sec, Functor cb);
+    TimerId runMonthlyAt(int day, int hour, int min, int sec, Functor cb);
+    TimerId runYearlyAt(int month, int day, int hour, int min, int sec, Functor cb);
+
 private:
     void handleRead();
+
+    // timerfd tick 驱动时间轮
+    void onTimerTick();
 
     // 执行上层回调函数
     void doPendingFunctors();
@@ -95,6 +119,11 @@ private:
 
     // 保护对 pendingFunctor_ 的访问
     std::mutex mutex_;
+
+    // 层级时间轮 + 周期 timerfd 驱动
+    TimeWheel timeWheel_;
+    int timerfd_;
+    std::unique_ptr<Channel> timerChannel_;
 };
 
 }  // namespace mgkl

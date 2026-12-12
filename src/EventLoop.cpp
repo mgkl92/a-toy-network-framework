@@ -4,11 +4,13 @@
 #include "Logger.hpp"
 
 #include <sys/eventfd.h>
+#include <sys/timerfd.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <assert.h>
 #include <errno.h>
 #include <memory>
+#include <string.h>
 
 namespace mgkl {
 
@@ -29,6 +31,26 @@ int createEventfd() {
     return eventfd;
 }
 
+// 创建 100ms 周期 timerfd 用于驱动时间轮
+static int createTimerfd() {
+    int fd = ::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+
+    if (fd < 0) {
+        LOG_FATAL("timerfd_create error:%d\n", errno);
+    }
+
+    struct itimerspec howlong;
+    memset(&howlong, 0, sizeof(howlong));
+    howlong.it_interval = { 0, TimeWheel::kTickUs };
+    howlong.it_value = { 0, TimeWheel::kTickUs };
+
+    if (::timerfd_settime(fd, 0, &howlong, nullptr) != 0) {
+        LOG_FATAL("timerfd_settime error:%d\n", errno);
+    }
+
+    return fd;
+}
+
 EventLoop::EventLoop():
     looping_(false),
     quit_(false),
@@ -36,7 +58,9 @@ EventLoop::EventLoop():
     poller_(Poller::newDefaultPoller(this)),
     wakeupFd_(createEventfd()),
     wakeupChannel_(new Channel(this, wakeupFd_)),
-    callingPendingFunctors_(false) {
+    callingPendingFunctors_(false),
+    timerfd_(createTimerfd()),
+    timerChannel_(new Channel(this, timerfd_)) {
     LOG_DEBUG("EventLoop created %p in thread %d\n", this, threadId_);
 
     if (t_loopInThisThread) {
@@ -49,6 +73,9 @@ EventLoop::EventLoop():
     // 设置 wapkeuFd 的事件类型及发生事件后的回调函数
     wakeupChannel_->setReadCallback(std::bind(&EventLoop::handleRead, this));
     wakeupChannel_->enableReading();
+
+    timerChannel_->setReadCallback(std::bind(&EventLoop::onTimerTick, this));
+    timerChannel_->enableReading();
 }
 
 EventLoop::~EventLoop() {
@@ -56,7 +83,10 @@ EventLoop::~EventLoop() {
 
     wakeupChannel_->disableAll();
     wakeupChannel_->remove();
+    timerChannel_->disableAll();
+    timerChannel_->remove();
 
+    ::close(timerfd_);
     ::close(wakeupFd_);
     t_loopInThisThread = nullptr;
 }
@@ -169,6 +199,83 @@ void EventLoop::doPendingFunctors() {
     }
 
     callingPendingFunctors_ = false;
+}
+
+void EventLoop::onTimerTick() {
+    uint64_t ticks = 0;
+    ssize_t n = ::read(timerfd_, &ticks, sizeof(ticks));
+
+    if (n != static_cast<ssize_t>(sizeof(ticks))) {
+        LOG_ERROR("EventLoop::onTimerTick reads %zd instead of 8\n", n);
+        return;
+    }
+
+    // 线程被长时间占用时可能欠下多个 tick，逐个补进（上限防雪崩）
+    const uint64_t kMaxCatchup = 100;
+
+    if (ticks > kMaxCatchup) {
+        LOG_ERROR("EventLoop timerfd missed %lu ticks, clamped\n", static_cast<unsigned long>(ticks - kMaxCatchup));
+        ticks = kMaxCatchup;
+    }
+
+    for (uint64_t i = 0; i < ticks; ++i) {
+        timeWheel_.advanceOneTick();
+    }
+}
+
+EventLoop::TimerId EventLoop::runAfter(double delaySeconds, Functor cb) {
+    assertInLoopThread();
+    return timeWheel_.schedule(static_cast<int64_t>(delaySeconds * 1e6), std::move(cb));
+}
+
+EventLoop::TimerId EventLoop::runEvery(double intervalSeconds, Functor cb) {
+    assertInLoopThread();
+    const int64_t intervalUs = static_cast<int64_t>(intervalSeconds * 1e6);
+    return timeWheel_.schedule(intervalUs, std::move(cb),
+                               [intervalUs]() { return intervalUs; });
+}
+
+EventLoop::TimerId EventLoop::runAt(Timestamp when, Functor cb) {
+    assertInLoopThread();
+    int64_t delayUs = when.microSecondsSinceEpoch() - Timestamp::now().microSecondsSinceEpoch();
+    return timeWheel_.schedule(delayUs, std::move(cb));
+}
+
+void EventLoop::cancelTimer(TimerId id) {
+    assertInLoopThread();
+    timeWheel_.cancel(id);
+}
+
+EventLoop::TimerId EventLoop::runDailyAt(int hour, int min, int sec, Functor cb) {
+    assertInLoopThread();
+    auto nextDelay = [hour, min, sec]() {
+        return detail::nextDailyDelayUs(hour, min, sec, ::time(nullptr));
+    };
+    return timeWheel_.schedule(nextDelay(), std::move(cb), nextDelay);
+}
+
+EventLoop::TimerId EventLoop::runWeeklyAt(int dayMask, int hour, int min, int sec, Functor cb) {
+    assertInLoopThread();
+    auto nextDelay = [dayMask, hour, min, sec]() {
+        return detail::nextWeeklyDelayUs(dayMask, hour, min, sec, ::time(nullptr));
+    };
+    return timeWheel_.schedule(nextDelay(), std::move(cb), nextDelay);
+}
+
+EventLoop::TimerId EventLoop::runMonthlyAt(int day, int hour, int min, int sec, Functor cb) {
+    assertInLoopThread();
+    auto nextDelay = [day, hour, min, sec]() {
+        return detail::nextMonthlyDelayUs(day, hour, min, sec, ::time(nullptr));
+    };
+    return timeWheel_.schedule(nextDelay(), std::move(cb), nextDelay);
+}
+
+EventLoop::TimerId EventLoop::runYearlyAt(int month, int day, int hour, int min, int sec, Functor cb) {
+    assertInLoopThread();
+    auto nextDelay = [month, day, hour, min, sec]() {
+        return detail::nextYearlyDelayUs(month, day, hour, min, sec, ::time(nullptr));
+    };
+    return timeWheel_.schedule(nextDelay(), std::move(cb), nextDelay);
 }
 
 }  // namespace mgkl
