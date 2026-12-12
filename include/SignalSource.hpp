@@ -14,8 +14,10 @@ namespace mgkl {
 class EventLoop;
 
 // signalfd 信号通道：把信号并入 epoll 事件流（Linux-only 红利）
-// 构造时会将 sigs 加入进程信号掩码（阻塞常规投递），此后信号只经
-// EventLoop 线程分发 —— 回调天然单线程，无需加锁
+//
+// 投递语义：信号对"未屏蔽它的任一活线程"都可投递，因此必须在创建其它
+// 线程之前安装 SignalSource（子线程继承掩码），否则 SIGINT/SIGTERM 可能
+// 落在未屏蔽的线程上按默认动作杀掉进程。析构时恢复本线程掩码。
 // 约定：SignalSource 必须构造/析构于其 loop 所在线程
 class SignalSource: NonCopyable {
 public:
@@ -32,6 +34,7 @@ private:
     int fd_;
     std::unique_ptr<Channel> channel_;
     SignalCallback cb_;
+    std::vector<int> signals_;
 };
 
 }  // namespace mgkl

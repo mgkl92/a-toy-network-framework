@@ -10,7 +10,7 @@
 namespace mgkl {
 
 SignalSource::SignalSource(EventLoop * loop, const std::vector<int> & sigs, SignalCallback cb):
-    loop_(loop), fd_(-1), cb_(std::move(cb)) {
+    loop_(loop), fd_(-1), cb_(std::move(cb)), signals_(sigs) {
     loop_->assertInLoopThread();
 
     sigset_t mask;
@@ -20,9 +20,9 @@ SignalSource::SignalSource(EventLoop * loop, const std::vector<int> & sigs, Sign
         ::sigaddset(&mask, s);
     }
 
-    // 阻塞常规投递，交给 signalfd
-    if (::sigprocmask(SIG_BLOCK, &mask, nullptr) < 0) {
-        LOG_FATAL("sigprocmask failed errno:%d\n", errno);
+    // 阻塞本线程（后续创建的线程继承）的常规投递，交给 signalfd
+    if (::pthread_sigmask(SIG_BLOCK, &mask, nullptr) < 0) {
+        LOG_FATAL("pthread_sigmask block failed errno:%d\n", errno);
     }
 
     fd_ = ::signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
@@ -42,6 +42,16 @@ SignalSource::~SignalSource() {
     channel_->disableAll();
     channel_->remove();
     ::close(fd_);
+
+    // 恢复掩码：否则对象销毁后信号既被屏蔽又无人读取，进程对这些信号免疫
+    sigset_t mask;
+    ::sigemptyset(&mask);
+
+    for (int s : signals_) {
+        ::sigaddset(&mask, s);
+    }
+
+    ::pthread_sigmask(SIG_UNBLOCK, &mask, nullptr);
 }
 
 void SignalSource::handleRead() {

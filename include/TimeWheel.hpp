@@ -41,6 +41,7 @@ public:
         return currentTick_;
     }
 
+    // 含已 cancel 但惰性未回收的 entry（下一触发点清理）
     size_t pendingTimers() const {
         return entries_.size();
     }

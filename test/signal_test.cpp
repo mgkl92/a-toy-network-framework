@@ -2,7 +2,7 @@
 #include "EventLoop.hpp"
 #include "SignalSource.hpp"
 
-#include <sys/signal.h>
+#include <signal.h>
 #include <map>
 
 using namespace mgkl;

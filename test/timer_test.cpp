@@ -91,6 +91,42 @@ TEST_CASE("TimeWheel cascades through all levels exactly") {
     CHECK(fired == 3);
 }
 
+TEST_CASE("TimeWheel boundary ticks fire exactly (multiples of level spans)") {
+    TimeWheel wheel;
+    int64_t at64 = -1, at4096 = -1, atSpan = -1;
+
+    wheel.schedule(64 * TimeWheel::kTickUs, [&]() { at64 = wheel.currentTick(); });
+    wheel.schedule(4096 * TimeWheel::kTickUs, [&]() { at4096 = wheel.currentTick(); });
+    wheel.schedule(TimeWheel::kSpanTicks * TimeWheel::kTickUs, [&]() { atSpan = wheel.currentTick(); });
+
+    for (int64_t i = 0; i <= TimeWheel::kSpanTicks; ++i) {
+        if (atSpan >= 0)
+            break;
+        wheel.advanceOneTick();
+    }
+
+    CHECK(at64 == 64);
+    CHECK(at4096 == 4096);
+    CHECK(atSpan == TimeWheel::kSpanTicks);
+}
+
+TEST_CASE("TimeWheel repeating with span-multiple interval stays on schedule") {
+    TimeWheel wheel;
+    std::vector<int64_t> hits;
+
+    wheel.schedule(64 * TimeWheel::kTickUs, [&]() { hits.push_back(wheel.currentTick()); },
+                   []() { return 64 * TimeWheel::kTickUs; });
+
+    for (int64_t i = 0; i < 64 * 4; ++i)
+        wheel.advanceOneTick();
+
+    REQUIRE(hits.size() == 4);
+    CHECK(hits[0] == 64);
+    CHECK(hits[1] == 128);
+    CHECK(hits[2] == 192);
+    CHECK(hits[3] == 256);
+}
+
 TEST_CASE("TimeWheel overflow list recovers beyond-span timers") {
     TimeWheel wheel;
     int fired = 0;

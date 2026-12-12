@@ -40,6 +40,8 @@ public:
     void stop();
 
 private:
+    static constexpr double kConnectTimeoutSec = 30.0;
+
     enum StateE {
         kDisconnected,
         kConnecting,
@@ -47,8 +49,6 @@ private:
     };
 
     void startInLoop();
-    void restartInLoop();
-    void stopInLoop();
     void connecting();
     void handleWrite();
     void handleError();
@@ -62,11 +62,12 @@ private:
     std::string hostName_;  // 非空表示需要 DNS
     uint16_t hostPort_;
     AnyAddress serverAddr_;  // host 模式下由解析线程回填
-    bool active_;
+    std::atomic_bool active_;  // start/stop 可能来自非 loop 线程（TcpClient 契约外仍保守处理）
     std::atomic_bool retrying_;
     StateE state_;
     std::unique_ptr<Channel> channel_;
     NewConnectionCallback newConnectionCallback_;
+    uint64_t connectTimeoutId_ = 0;  // kConnecting 看门狗
 };
 
 }  // namespace mgkl

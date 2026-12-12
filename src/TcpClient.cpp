@@ -3,6 +3,7 @@
 #include "Logger.hpp"
 #include "TcpConnection.hpp"
 
+#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -17,23 +18,24 @@ TcpClient::TcpClient(EventLoop * loop, const std::string & serverName, std::stri
 TcpClient::~TcpClient() {
     loop_->assertInLoopThread();
 
-    TcpConnectionPtr conn;
+    bStopFlag_ = true;
+
+    // 无论是否已连接都必须停 connector：清理 newConnection 回调可让
+    // 自持引用的重试定时器在 loop 存活期内安全收尾（不再回调进 this）
+    connector_->stop();
+    connector_->setNewConnectionCallback(Connector::NewConnectionCallback());
 
     if (connPtr_) {
-        conn = connPtr_;
-    }
-
-    if (conn) {
-        bStopFlag_ = true;
-        connector_->stop();
-        // 在 loop 线程：直接走断开流程
-        conn->connectDestroyed();
+        TcpConnectionPtr conn = connPtr_;
         connPtr_.reset();
+        conn->setCloseCallback(CloseCallback());
+        conn->connectDestroyed();
     }
 }
 
 bool TcpClient::connected() const {
-    return connPtr_ && connPtr_->connected();
+    // connPtr_ 是 loop 线程成员；用户线程只能读原子状态
+    return connected_;
 }
 
 void TcpClient::connect() {

@@ -51,12 +51,10 @@ private:
 
     std::mutex mutex_;
     std::condition_variable condFull_;   // 前端 -> 后端：有满缓冲
-    std::condition_variable condQuit_;   // 后端 -> stop()：已收尾
 
     std::string curBuffer_;              // 前端缓冲
     std::vector<std::string> doneBuffers_;  // 写满待落盘
     std::vector<std::string> spareBuffers_;   // 落盘后回收复用
-    std::atomic_size_t numFlushed_ { 0 };
 };
 
 }  // namespace mgkl

@@ -2,8 +2,10 @@
 #include "EventLoop.hpp"
 #include "Logger.hpp"
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <netdb.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -81,6 +83,11 @@ void Connector::restart() {
     }
 }
 
+void Connector::stop() {
+    // 可在任意线程调用；正在 connecting 的收口由回调侧的 state 检查完成
+    active_ = false;
+}
+
 void Connector::startInLoop() {
     loop_->assertInLoopThread();
 
@@ -100,8 +107,9 @@ void Connector::startResolveThread() {
     std::string host = hostName_;
     uint16_t port = hostPort_;
     auto self = shared_from_this();
+    auto loopAlive = loop_->aliveFlag();
 
-    std::thread([this, self, host, port]() {
+    std::thread([this, self, host, port, loopAlive]() {
         struct addrinfo hints {};
         struct addrinfo * res = nullptr;
 
@@ -128,18 +136,25 @@ void Connector::startResolveThread() {
             ::freeaddrinfo(res);
         }
 
-        loop_->queueInLoop([self, resolved, ok, host]() {
-            if (ok) {
-                self->serverAddr_ = resolved;
+        // DNS 线程可能在 loop 销毁后才完成：alive 旗标兜底
+        if (!*loopAlive) {
+            return;
+        }
+
+        loop_->queueInLoop([self, resolved, ok, host, loopAlive]() {
+            if (!*loopAlive) {
+                return;
             }
 
             self->retrying_ = false;
 
             if (ok) {
+                self->serverAddr_ = resolved;
                 self->connecting();
             } else {
                 LOG_ERROR("Connector[%s]: DNS resolve failed for '%s'", self->name_.c_str(), host.c_str());
                 self->state_ = kDisconnected;
+                self->retry();  // 瞬时 DNS 故障也要能恢复
             }
         });
     }).detach();
@@ -161,14 +176,25 @@ void Connector::connecting() {
     // 先注册 EPOLLOUT 再 connect：LT 下已连上的回环套接字也会立即报可写
     channel_->enableWriting();
 
+    // 对端黑洞时 connect 可能永远停在 SYN：30s 看门狗按失败处理并走重试
+    connectTimeoutId_ = loop_->runAfter(kConnectTimeoutSec, [self = shared_from_this()]() {
+        if (self->state_ == kConnecting) {
+            LOG_ERROR("Connector[%s] connect timeout\n", self->name_.c_str());
+            int fd = self->removeAndResetChannel();
+            ::close(fd);
+            self->retry();
+        }
+    });
+
     int err = ::connect(sockfd, serverAddr_.getSockAddr(), serverAddr_.sockAddrLen());
     LOG_INFO("Connector[%s] connecting %s, err=%d errno=%d\n",
              name_.c_str(), serverAddr_.toIpPort().c_str(), err, errno);
 
-    if (err < 0 && errno != EINPROGRESS) {
-        if (errno != EINTR) {
-            retry();
-        }
+    if (err < 0 && errno != EINPROGRESS && errno != EINTR) {
+        // 立即失败（ENETUNREACH 等）：回收 fd/channel 再重试，避免句柄泄漏
+        int fd = removeAndResetChannel();
+        ::close(fd);
+        retry();
     }
 }
 
@@ -179,6 +205,8 @@ void Connector::handleWrite() {
         return;
     }
 
+    loop_->cancelTimer(connectTimeoutId_);
+    connectTimeoutId_ = 0;
     int sockfd = removeAndResetChannel();
     int err = 0;
     socklen_t optlen = sizeof(err);
@@ -208,6 +236,8 @@ void Connector::handleError() {
         return;
     }
 
+    loop_->cancelTimer(connectTimeoutId_);
+    connectTimeoutId_ = 0;
     int sockfd = removeAndResetChannel();
     ::close(sockfd);
     retry();
@@ -224,7 +254,7 @@ int Connector::removeAndResetChannel() {
 void Connector::retry() {
     state_ = kDisconnected;
 
-    if (active_ && !retrying_) {
+    if (active_ && !retrying_ && newConnectionCallback_) {
         retrying_ = true;
         loop_->runAfter(0.5, [self = shared_from_this()]() {
             self->retrying_ = false;
@@ -234,11 +264,6 @@ void Connector::retry() {
             }
         });
     }
-}
-
-void Connector::stop() {
-    loop_->assertInLoopThread();
-    active_ = false;
 }
 
 }  // namespace mgkl

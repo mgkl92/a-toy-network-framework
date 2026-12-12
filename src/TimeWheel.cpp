@@ -64,33 +64,11 @@ void TimeWheel::cancel(TimerId id) {
 void TimeWheel::advanceOneTick() {
     ++currentTick_;
 
-    // 0 级：到期检查
-    std::list<Entry *> firing;
-    firing.swap(buckets_[0][currentTick_ & (kSlots - 1)]);
+    // 顺序必须是：溢出回收 -> 自高向低级联 -> L0 触发。
+    // 若先扫 L0，expireTick % 64 == 0 的任务会级联进"本 tick 刚扫完的槽"，
+    // 晚 64 格（一整圈）才触发；L2 先于 L1 级联，使跨级搬运能在同一 tick 内接力。
 
-    for (Entry * e : firing) {
-        if (e->expireTick > currentTick_) {
-            insertEntry(e);  // 提前放入（理论上罕见），重新定位
-            continue;
-        }
-        handleExpired(e);
-    }
-
-    // 高级联：低一级走完一整圈时搬运对应槽位
-    for (int l = 1; l < kLevels; ++l) {
-        const int64_t rollover = static_cast<int64_t>(1) << (6 * l);
-
-        if (currentTick_ % rollover == 0) {
-            std::list<Entry *> moving;
-            moving.swap(buckets_[l][(currentTick_ >> (6 * l)) & (kSlots - 1)]);
-
-            for (Entry * e : moving) {
-                insertEntry(e);
-            }
-        }
-    }
-
-    // 溢出回收：每个完整跨度周期检查一次
+    // 溢出回收：每个完整跨度周期把进入跨度的任务搬回轮内
     if (currentTick_ % kSpanTicks == 0 && !overflow_.empty()) {
         std::vector<Entry *> remaining;
 
@@ -103,6 +81,31 @@ void TimeWheel::advanceOneTick() {
         }
 
         overflow_.swap(remaining);
+    }
+
+    for (int l = kLevels - 1; l >= 1; --l) {
+        const int64_t rollover = static_cast<int64_t>(1) << (6 * l);
+
+        if (currentTick_ % rollover == 0) {
+            std::list<Entry *> moving;
+            moving.swap(buckets_[l][(currentTick_ >> (6 * l)) & (kSlots - 1)]);
+
+            for (Entry * e : moving) {
+                insertEntry(e);
+            }
+        }
+    }
+
+    // 0 级：到期检查
+    std::list<Entry *> firing;
+    firing.swap(buckets_[0][currentTick_ & (kSlots - 1)]);
+
+    for (Entry * e : firing) {
+        if (e->expireTick > currentTick_) {
+            insertEntry(e);  // 提前放入（理论上罕见），重新定位
+            continue;
+        }
+        handleExpired(e);
     }
 }
 

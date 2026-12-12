@@ -7,6 +7,7 @@
 
 #include <netinet/in.h>
 #include <chrono>
+#include <future>
 #include <atomic>
 #include <string>
 #include <thread>
@@ -38,29 +39,30 @@ TEST_CASE("TcpClient connects to server (host:port) and echoes") {
     EventLoopThread serverThread;
     EventLoop * sloop = serverThread.startLoop();
 
-    std::atomic<uint16_t> port { 0 };
+    std::promise<uint16_t> portReady;
+    auto portFuture = portReady.get_future();
+    std::promise<TcpServer *> serverReady;
+    auto serverFuture = serverReady.get_future();
 
-    sloop->runInLoop([&port, sloop]() {
-        static TcpServer * server = nullptr;
+    sloop->runInLoop([&sloop, &portReady, &serverReady]() {
+        auto * server = new TcpServer(sloop, AnyAddress(0, "127.0.0.1"), "echo");
 
-        if (server == nullptr) {
-            server = new TcpServer(sloop, AnyAddress(0, "127.0.0.1"), "echo");
+        server->setMessageCallback([](const TcpConnectionPtr & conn, Buffer * buf, Timestamp) {
+            conn->send(buf->retrieveAllAsString());
+        });
+        server->start();
 
-            server->setMessageCallback([](const TcpConnectionPtr & conn, Buffer * buf, Timestamp) {
-                conn->send(buf->retrieveAllAsString());
-            });
-            server->start();
-        }
-
-        port = server->listenAddress().toPort();
+        portReady.set_value(server->listenAddress().toPort());
+        serverReady.set_value(server);
     });
 
-    while (port.load() == 0) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
+    // 有界等待（2s 上限），不做无限忙轮询
+    REQUIRE(portFuture.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+    const uint16_t port = portFuture.get();
+    CHECK(port > 0);
 
     EventLoop loop;
-    TcpClient client(&loop, "127.0.0.1:" + std::to_string(port.load()), "cli");
+    TcpClient client(&loop, "127.0.0.1:" + std::to_string(port), "cli");
 
     std::string received;
     bool didConnect = false;
@@ -85,6 +87,78 @@ TEST_CASE("TcpClient connects to server (host:port) and echoes") {
 
     CHECK(didConnect);
     CHECK(received == "hello-client\n");
+
+    // 在 loop 线程销毁 server，随后静置片刻让其收尾
+    TcpServer * server = serverFuture.get();
+    std::promise<void> destroyed;
+    auto destroyedFuture = destroyed.get_future();
+    sloop->runInLoop([&server, &destroyed]() {
+        delete server;
+        destroyed.set_value();
+    });
+    destroyedFuture.wait();
+}
+
+TEST_CASE("TcpClient connects over IPv6 loopback ([::1]:port)") {
+    EventLoopThread serverThread;
+    EventLoop * sloop = serverThread.startLoop();
+
+    std::promise<uint16_t> portReady;
+    auto portFuture = portReady.get_future();
+    std::promise<TcpServer *> serverReady;
+    auto serverFuture = serverReady.get_future();
+
+    sloop->runInLoop([&sloop, &portReady, &serverReady]() {
+        auto * server = new TcpServer(sloop, AnyAddress(0, "::1"), "echo6");
+
+        server->setMessageCallback([](const TcpConnectionPtr & conn, Buffer * buf, Timestamp) {
+            conn->send(buf->retrieveAllAsString());
+        });
+        server->start();
+
+        portReady.set_value(server->listenAddress().toPort());
+        serverReady.set_value(server);
+    });
+
+    REQUIRE(portFuture.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+    const uint16_t port = portFuture.get();
+    REQUIRE(port > 0);
+
+    EventLoop loop;
+    TcpClient client(&loop, "[::1]:" + std::to_string(port), "cli6");
+
+    std::string received;
+    bool didConnect = false;
+
+    client.setConnectionCallback([&loop, &didConnect](const TcpConnectionPtr & conn) {
+        if (conn->connected()) {
+            didConnect = true;
+            conn->send("v6-hello\n");
+        } else if (didConnect) {
+            loop.quit();
+        }
+    });
+
+    client.setMessageCallback([&received](const TcpConnectionPtr & conn, Buffer * buf, Timestamp) {
+        received = buf->retrieveAllAsString();
+        conn->shutdown();
+    });
+
+    loop.runAfter(5.0, [&loop]() { loop.quit(); });
+    client.connect();
+    loop.loop();
+
+    CHECK(didConnect);
+    CHECK(received == "v6-hello\n");
+
+    TcpServer * server = serverFuture.get();
+    std::promise<void> destroyed;
+    auto destroyedFuture = destroyed.get_future();
+    sloop->runInLoop([&server, &destroyed]() {
+        delete server;
+        destroyed.set_value();
+    });
+    destroyedFuture.wait();
 }
 
 TEST_CASE("TcpClient retries until server appears") {

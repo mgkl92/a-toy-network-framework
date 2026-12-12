@@ -81,6 +81,12 @@ EventLoop::EventLoop():
 EventLoop::~EventLoop() {
     assert(!looping_);
 
+    {
+        // 与 wakeup() 互斥：确认没有在途 write 后才能关 fd
+        std::unique_lock<std::mutex> lock(mutex_);
+        *aliveFlag_ = false;
+    }
+
     wakeupChannel_->disableAll();
     wakeupChannel_->remove();
     timerChannel_->disableAll();
@@ -92,10 +98,16 @@ EventLoop::~EventLoop() {
 }
 
 void EventLoop::loop() {
-    looping_ = true;
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        looping_ = true;
+    }
     // 注意：此处不再重置 quit_，quit() 先于 loop() 到达时循环立即退出
 
     LOG_INFO("EventLoop %p start looping\n", this);
+
+    // 处理 loop() 启动前已入队的 functor（彼时 wakeup 因未 looping 被跳过）
+    doPendingFunctors();
 
     while (!quit_) {
         activeChannels_.clear();
@@ -117,7 +129,10 @@ void EventLoop::loop() {
 
     LOG_INFO("EventLoop %p stop looping.\n", this);
 
-    looping_ = false;
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        looping_ = false;
+    }
 }
 
 void EventLoop::quit() {
@@ -166,10 +181,19 @@ void EventLoop::handleRead() {
 }
 
 void EventLoop::wakeup() {
+    std::unique_lock<std::mutex> lock(mutex_);
+
+    // eventfd 仅在循环体存活期间有意义：loop 已退出则跳过写入，
+    // 避免与 ~EventLoop 的 close 形成 fd 竞态（loop() 入口的 while(!quit_) 会直接看到 quit_）
+    if (!looping_) {
+        return;
+    }
+
     uint64_t one = 1;
-    ssize_t n = write(wakeupFd_, &one, sizeof(one));
-    if (n != sizeof(one)) {
-        LOG_ERROR("EventLoop::wakeup() writes %lu bytes instead of 8\n", n);
+    ssize_t n = ::write(wakeupFd_, &one, sizeof(one));
+
+    if (n != static_cast<ssize_t>(sizeof(one))) {
+        LOG_ERROR("EventLoop::wakeup() writes %zd bytes instead of 8\n", n);
     }
 }
 

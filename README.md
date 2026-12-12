@@ -72,7 +72,7 @@ Linux-only pays off); `Connector`/`TcpClient` with nonblocking connect,
 timer-based retry, threaded `getaddrinfo`, and `TcpServer::listenAddress()`
 for ephemeral ports.
 
-**Data:** 39 unit/integration cases (wheel exactness incl. cascades/overflow,
+**Data:** 42 unit/integration cases (wheel exactness incl. 64x boundary ticks/cascades/overflow,
 wall-clock pure functions, no-loss async log 4x2500 lines, E2E client/server
 echo, retry-until-up) pass under plain, ASan, TSan and UBSan; `tsan_stress.sh`
 PASS across all captured streams. Echo bench after client cleanup:

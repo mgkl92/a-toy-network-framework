@@ -87,6 +87,10 @@ void Logger::log(std::string msg, int level) {
     }
 
     if (level == FATAL) {
+        // 自定义 sink（如异步文件）可能尚未落盘：stderr 兜底保证 abort 前可见
+        defaultSink(line.data(), static_cast<int>(line.size()), true);
+        ::fflush(stdout);
+        ::fflush(stderr);
         // FATAL must terminate the process; callers rely on it
         ::abort();
     }

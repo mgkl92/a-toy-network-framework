@@ -38,7 +38,20 @@ void AsyncLogging::stop() {
 }
 
 void AsyncLogging::append(const char * line, size_t len) {
+    if (!running_) {
+        // stop() 之后（或从未 start）：直写文件，不丢日志
+        file_.append(line, len);
+        return;
+    }
+
     std::unique_lock<std::mutex> lock(mutex_);
+
+    if (!running_) {  // 双检：stop 与本线程交错
+        lock.unlock();
+        file_.append(line, len);
+        return;
+    }
+
     curBuffer_.append(line, len);
 
     if (curBuffer_.size() >= kLargeBufferBytes) {
@@ -80,7 +93,6 @@ void AsyncLogging::threadFunc() {
 
         if (!batch.empty()) {
             file_.flush();
-            numFlushed_ += batch.size();
         }
 
         {
