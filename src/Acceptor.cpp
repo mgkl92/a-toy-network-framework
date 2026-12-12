@@ -7,6 +7,7 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <errno.h>
+#include <string.h>
 #include <unistd.h>
 
 namespace mgkl {
@@ -24,12 +25,13 @@ static int createNonblocking(sa_family_t family) {
 Acceptor::Acceptor(EventLoop * loop, const AnyAddress & listenAddr, bool reuseport):
     loop_(loop),
     acceptSocket_(createNonblocking(listenAddr.family())),
+    listenAddr_(listenAddr),
     acceptChannel_(loop, acceptSocket_.fd()),
     listenning_(false) {
     acceptSocket_.setReuseAddr(true);
     // reuseport 由调用方（TcpServer::Option）决定，此前被硬编码为 true
     acceptSocket_.setResuePort(reuseport);
-    acceptSocket_.bindAddress(listenAddr);
+    acceptSocket_.bindAddress(listenAddr_);
 
     // TcpServer::start() -> Acceptor.listen()
     acceptChannel_.setReadCallback(std::bind(&Acceptor::handleRead, this));
@@ -43,6 +45,15 @@ Acceptor::~Acceptor() {
 void Acceptor::listen() {
     listenning_ = true;
     acceptSocket_.listen();
+
+    // port=0 时回读内核分配的端口，让服务器方能对外公布真实地址
+    sockaddr_storage ss;
+    socklen_t len = sizeof(ss);
+    ::memset(&ss, 0, sizeof(ss));
+
+    if (::getsockname(acceptSocket_.fd(), (sockaddr *)&ss, &len) == 0) {
+        listenAddr_.setSockAddr(ss);
+    }
 
     // 将 Channel 注册到 Poller
     acceptChannel_.enableReading();

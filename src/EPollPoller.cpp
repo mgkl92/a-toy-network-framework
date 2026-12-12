@@ -125,8 +125,14 @@ void EPollPoller::update(int operation, Channel * channel) {
     if (::epoll_ctl(epollfd_, operation, fd, &event) < 0) {
         if (operation == EPOLL_CTL_DEL) {
             LOG_ERROR("epoll_ctl del error:%d\n", errno);
+        } else if (operation == EPOLL_CTL_ADD) {
+            // 注册失败不应终结进程：回滚 poller 侧状态；
+            // Channel 对象保持 kNew，后续 update 会重试（无返回值可传播，尽力而为）
+            LOG_ERROR("epoll_ctl add error:%d fd:%d\n", errno, fd);
+            channels_.erase(fd);
+            channel->set_index(kNew);
         } else {
-            LOG_FATAL("epoll_ctl add/mod error:%d\n", errno);
+            LOG_ERROR("epoll_ctl mod error:%d fd:%d\n", errno, fd);
         }
     }
 }

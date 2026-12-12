@@ -1,0 +1,40 @@
+#pragma once
+
+#include "Channel.hpp"
+#include "NonCopyable.hpp"
+
+#include <signal.h>
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace mgkl {
+
+class EventLoop;
+
+// signalfd 信号通道：把信号并入 epoll 事件流（Linux-only 红利）
+//
+// 投递语义：信号对"未屏蔽它的任一活线程"都可投递，因此必须在创建其它
+// 线程之前安装 SignalSource（子线程继承掩码），否则 SIGINT/SIGTERM 可能
+// 落在未屏蔽的线程上按默认动作杀掉进程。析构时恢复本线程掩码。
+// 约定：SignalSource 必须构造/析构于其 loop 所在线程
+class SignalSource: NonCopyable {
+public:
+    using SignalCallback = std::function<void(int sig)>;
+
+    SignalSource(EventLoop * loop, const std::vector<int> & sigs, SignalCallback cb);
+
+    ~SignalSource();
+
+private:
+    void handleRead();
+
+    EventLoop * loop_;
+    int fd_;
+    std::unique_ptr<Channel> channel_;
+    SignalCallback cb_;
+    std::vector<int> signals_;
+};
+
+}  // namespace mgkl

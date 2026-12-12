@@ -30,12 +30,18 @@ public:
     // 监听本地端口
     void listen();
 
+    // bind 后（含 port=0 自动分配）的真实地址
+    const AnyAddress & address() const {
+        return listenAddr_;
+    }
+
 private:
     void handleRead();
 
     // main EventLoop
     EventLoop * loop_;
     Socket acceptSocket_;
+    AnyAddress listenAddr_;
 
     // 封装 sockfd 及其感兴趣的事件和处理函数
     Channel acceptChannel_;

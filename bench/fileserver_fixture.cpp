@@ -2,6 +2,7 @@
 // content is a deterministic pattern so no external md5 is needed
 #include "TcpServer.hpp"
 #include "Buffer.hpp"
+#include "SignalSource.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -31,6 +32,12 @@ int main(int argc, char ** argv) {
     writePatternFile(path);
 
     EventLoop loop;
+
+    // signalfd：先于任何 IO 线程安装，子线程继承屏蔽掩码（见 SignalSource 注释）
+    SignalSource shutdown(&loop, { SIGINT, SIGTERM }, [&loop](int) {
+        loop.quit();
+    });
+
     AnyAddress addr(static_cast<uint16_t>(port), "127.0.0.1");
     TcpServer server(&loop, addr, "fileserver");
     server.setThreadNum(2);
