@@ -1,26 +1,76 @@
 # a-toy-network-framework
 
-A toy, muduo-style C++ network library for learning purposes.
+A toy-grade but seriously audited C++17 event-driven network framework
+(muduo-inspired), Linux-only, intended to back both game-server and
+web-server demos. Learning project, personal use, resume showcase.
 
-Initial code is imported from my earlier learning project `muduo-mgkl`
-(`include/`, `src/`, `example/`), and will be continuously optimized from here.
+Library namespace: `mgkl`. See [ROADMAP.md](ROADMAP.md) for the full design
+decisions and milestone plan.
 
 ## Layout
 
-- `include/` — public headers (EventLoop, Channel, EPollPoller, TcpServer, TcpConnection, Buffer, ...)
-- `src/` — implementation
-- `example/` — demo server
+- `include/` — public headers, all inside `namespace mgkl` (flat layout on purpose)
+- `src/` — implementation (`libmgkl_core.so`, CMake alias `mgkl::core`)
+- `example/` — echo server
+- `test/` — doctest unit suite (wired into ctest)
+- `bench/` — echo benchmark (server + independent load client), sendfile fixture,
+  reproducible sanitizer stress script
 
 ## Build
 
 ```sh
-mkdir build && cd build
-cmake .. && make
+cmake -S . -B build                 # defaults to Debug, -Wall -Wextra
+cmake --build build -j
+ctest --test-dir build              # unit tests
 ```
 
-Requires C++17 and pthread (Linux, epoll).
+Sanitizers (mutually exclusive):
+
+```sh
+cmake -S . -B build-tsan -DENABLE_TSAN=1 && cmake --build build-tsan -j
+./bench/tsan_stress.sh tsan         # unit tests + mixed workload + RST storm,
+                                    # fails on any sanitizer warning
+```
+
+Consuming the library from another CMake project:
+`add_subdirectory(a-toy-network-framework)` then
+`target_link_libraries(your_app PRIVATE mgkl::core)`. There are deliberately
+no install rules.
+
+## Benchmarks
+
+```sh
+./build/bench/mgkl_echo_bench server --port 18000 --threads 4 &
+./build/bench/mgkl_echo_bench client --port 18000 --conns 200 --size 512 --duration 5 [--short] [--rst]
+```
+
+## Conventions
+
+- Conventional Commits in English; work happens on `feat/mN` branches.
+- Invariants: **thread-affinity violations** abort via `LOG_FATAL` (active in
+  release); **programmer state invariants** use `assert()` (debug only).
+- Code comments are mixed Chinese/English (historical, kept as-is).
+- No global-scope leaks: everything in `mgkl`, file-scope constants `static`,
+  no `using` in headers. Consumers opt in with `using namespace mgkl;`.
 
 ## Milestone log
+
+### M2 — Engineering & dual-stack address (feat/m2)
+
+**Problem:** no tests/sanitizers in-tree (M1's TSan evidence was a throwaway
+fixture), IPv4-only addresses, global-namespace pollution, review carry-overs
+(duplicated errno checks, fd-guard type misuse, write-only logger state).
+
+**Approach:** CMake reorg (`mgkl::core`, mutually-exclusive ASan/UBSan/TSan
+options, ctest), vendored doctest + 18-case unit suite, `AnyAddress`
+(sockaddr_storage, v4/v6, `getnameinfo`) across the whole stack,
+`namespace mgkl` + leak purge, `isRetryableErrno`/`ScopedFd`/`FileSendTask`
+refactors, repo-committed bench tools and `tsan_stress.sh`.
+
+**Data:** `tsan_stress.sh` passes end-to-end from a clean tree with
+**0 warnings** (unit + sendfile/backpressure/BYE/RST mixed rounds, 24-conn
+bench storm). Echo bench, Debug build, loopback: **172.6k req/s**,
+p50 0.9µs / p99 3.7µs @200 conns.
 
 ### M1 — Kernel bug fixes (feat/m1)
 
@@ -33,14 +83,13 @@ accumulated dangling `Channel*` entries.
 **Approach:** three fix commits — crashes (`MSG_NOSIGNAL`/`SIG_IGN` belt,
 payload copy + `shared_from_this` pinning, abort-on-FATAL, null-safe join),
 lifecycle logic (write-drain state machine, `sendFile` fd ownership via
-`Socket` with deferred continuation instead of busy re-queue, error paths now
+`ScopedFd` with deferred continuation instead of busy re-queue, error paths now
 tear down, EPOLL_CTL_DEL erases poller entries), thread affinity
 (`assertInLoopThread` across Channel/TcpConnection/TcpServer, `localtime_r`,
 atomic log level).
 
 **Evidence:** mixed concurrent workload (file sends, backpressured big sends,
 abrupt RST closes — 24 connections over 3 rounds) under ThreadSanitizer:
-**0 warnings**, server alive, sendfile output md5-identical, echo intact.
-Note: the sanitizer/build options and a reproducible stress harness are an M2
-deliverable; the M1 run used a throwaway fixture (`-fsanitize=thread`, manual
-build).
+**0 warnings**, server alive, sendfile output byte-verified, echo intact.
+Note: the M1 run used a throwaway fixture; the reproducible harness shipped in
+M2 (`bench/tsan_stress.sh`) now passes against the same tree.
