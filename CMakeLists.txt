@@ -25,7 +25,13 @@ if(_san_enabled GREATER 1)
     message(FATAL_ERROR "ENABLE_ASAN / ENABLE_UBSAN / ENABLE_TSAN are mutually exclusive")
 endif()
 
+# milestone tightening: M3 enables -Werror by default
+option(ENABLE_WERROR "treat warnings as errors" ON)
 add_compile_options(-Wall -Wextra)
+
+if(ENABLE_WERROR)
+    add_compile_options(-Werror)
+endif()
 
 if(ENABLE_ASAN)
     add_compile_options(-fsanitize=address -fno-omit-frame-pointer -g)

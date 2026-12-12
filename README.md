@@ -55,6 +55,30 @@ no install rules.
 
 ## Milestone log
 
+### M3 — Core capabilities (feat/m3)
+
+**Problem:** no timers (heartbeat/keep-alive impossible), synchronous
+stdout-only logging flooding per event, no signal path for graceful shutdown,
+server-side only (no outbound connections for clients/tools/benchmarks).
+
+**Approach:** hierarchical time wheel (3x64 @100ms + overflow list + dynamic
+NextDelay repeats) driven by a per-loop timerfd and exposed as
+`runAfter/runEvery/runAt/cancelTimer` plus wall-clock
+`runDailyAt/WeeklyAt/MonthlyAt/YearlyAt` (mktime, DST-safe recompute);
+`AsyncLogging` double-buffer writer thread with `LogFile` size+daily roll
+(daily roll is the wheel's first consumer) and Logger threshold/pluggable-sink
+rework; `SignalSource` via signalfd into the epoll set (self-pipe not needed,
+Linux-only pays off); `Connector`/`TcpClient` with nonblocking connect,
+timer-based retry, threaded `getaddrinfo`, and `TcpServer::listenAddress()`
+for ephemeral ports.
+
+**Data:** 39 unit/integration cases (wheel exactness incl. cascades/overflow,
+wall-clock pure functions, no-loss async log 4x2500 lines, E2E client/server
+echo, retry-until-up) pass under plain, ASan, TSan and UBSan; `tsan_stress.sh`
+PASS across all captured streams. Echo bench after client cleanup:
+**105k req/s** @50 conns (measured wall clock), p50 0.4µs p99 2.4µs.
+`-Werror` now on by default (`-DENABLE_WERROR=OFF` to relax).
+
 ### M2 — Engineering & dual-stack address (feat/m2)
 
 **Problem:** no tests/sanitizers in-tree (M1's TSan evidence was a throwaway
