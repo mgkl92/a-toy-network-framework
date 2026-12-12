@@ -12,11 +12,6 @@ Logger & Logger::instance() {
     return logger;
 }
 
-// 设置日志级别
-void Logger::setLogLevel(int level) {
-    logLevel_ = level;
-}
-
 // 打印日志信息，级别由调用方直接传入（避免共享状态的跨线程串扰）
 void Logger::log(std::string msg, int level) {
     std::string prefix = "";

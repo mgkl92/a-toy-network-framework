@@ -2,7 +2,6 @@
 
 #include "NonCopyable.hpp"
 
-#include <atomic>
 #include <string>
 
 // 定义日志输出宏
@@ -13,7 +12,6 @@
 #define LOG_INFO(logmsgFormat, ...)                       \
     do {                                                  \
         Logger & logger = Logger::instance();             \
-        logger.setLogLevel(INFO);                         \
         char buf[1024] = { 0 };                           \
         snprintf(buf, 1024, logmsgFormat, ##__VA_ARGS__); \
         logger.log(buf, INFO);                            \
@@ -22,7 +20,6 @@
 #define LOG_ERROR(logmsgFormat, ...)                      \
     do {                                                  \
         Logger & logger = Logger::instance();             \
-        logger.setLogLevel(ERROR);                        \
         char buf[1024] = { 0 };                           \
         snprintf(buf, 1024, logmsgFormat, ##__VA_ARGS__); \
         logger.log(buf, ERROR);                           \
@@ -31,7 +28,6 @@
 #define LOG_FATAL(logmsgFormat, ...)                      \
     do {                                                  \
         Logger & logger = Logger::instance();             \
-        logger.setLogLevel(FATAL);                        \
         char buf[1024] = { 0 };                           \
         snprintf(buf, 1024, logmsgFormat, ##__VA_ARGS__); \
         logger.log(buf, FATAL);                           \
@@ -42,7 +38,6 @@
 #define LOG_DEBUG(logmsgFormat, ...)                      \
     do {                                                  \
         Logger & logger = Logger::instance();             \
-        logger.setLogLevel(DEBUG);                        \
         char buf[1024] = { 0 };                           \
         snprintf(buf, 1024, logmsgFormat, ##__VA_ARGS__); \
         logger.log(buf, DEBUG);                           \
@@ -63,11 +58,6 @@ class Logger: NonCopyable {
 public:
     static Logger & instance();
 
-    void setLogLevel(int level);
-
+    // 级别由宏直接传入（跨线程不再有 set-then-read 串扰）
     void log(std::string mgs, int level);
-
-private:
-    // 多线程同时写级别、读级别，必须原子
-    std::atomic<int> logLevel_;
 };

@@ -56,6 +56,8 @@ public:
     }
 
     // 断言调用发生在 loop 所在线程（跨线程状态篡改的第一道防线）
+    // 约定：线程亲和性违规用本函数（LOG_FATAL，release 下仍生效）；
+    // 程序性状态不变式用 assert()（仅 debug）。两套机制各有分工，见 README
     void assertInLoopThread();
 
     bool isLooping() const {

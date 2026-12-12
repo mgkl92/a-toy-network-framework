@@ -10,6 +10,7 @@
 #include "Socket.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <atomic>
 
@@ -79,6 +80,13 @@ public:
     void connectDestroyed();
 
 private:
+    // 待发送文件任务（offset/count 描述剩余部分，file 负责 fd 生命周期）
+    struct FileSendTask {
+        std::shared_ptr<ScopedFd> file;
+        off_t offset;
+        size_t count;
+    };
+
     TcpConnection(EventLoop * loop, const std::string & nameArg, int sockfd, const InetAddress & localAddr, const InetAddress & peerAddr);
 
     enum StateE {
@@ -105,7 +113,9 @@ private:
     void shutdownInLoop();
 
     // file 封装待发送的文件 fd，shared_ptr 保证操作完成或废弃时 fd 被关闭
-    void sendFileInLoop(const std::shared_ptr<Socket> & file, off_t offset, size_t count);
+    void sendFileInLoop(const FileSendTask & task);
+
+    void deferFileSend(const FileSendTask & task);
 
     EventLoop * loop_;
 
@@ -140,5 +150,5 @@ private:
     Buffer outputBuffer_;
 
     // 输出缓冲排空后待续传的 sendFile 任务（由 handleWrite 驱动）
-    std::function<void()> pendingFileSend_;
+    std::optional<FileSendTask> pendingFileSend_;
 };

@@ -59,8 +59,8 @@ void Acceptor::handleRead() {
             ::close(connfd);
         }
     } else {
-        // 水平触发下 EAGAIN/EINTR 属正常竞态，不作为错误刷屏
-        if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+        // 水平触发下可重试 errno 属正常竞态，不作为错误刷屏
+        if (!isRetryableErrno(errno)) {
             LOG_ERROR("%s:%s:%d accept err:%d\n", __FILE__, __FUNCTION__, __LINE__, errno);
             if (errno == EMFILE) {
                 LOG_ERROR("%s:%s:%d sockfd reached limit\n", __FILE__, __FUNCTION__, __LINE__);
