@@ -127,6 +127,23 @@ void TcpConnection::shutdownInLoop() {
     }
 }
 
+void TcpConnection::forceClose() {
+    if (state_ == kConnected || state_ == kDisconnecting) {
+        setState(kDisconnecting);
+        loop_->runInLoop([conn = shared_from_this()] {
+            conn->forceCloseInLoop();
+        });
+    }
+}
+
+void TcpConnection::forceCloseInLoop() {
+    loop_->assertInLoopThread();
+
+    if (state_ == kConnected || state_ == kDisconnecting) {
+        handleClose();
+    }
+}
+
 void TcpConnection::connectEstablished() {
     loop_->assertInLoopThread();
 

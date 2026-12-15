@@ -11,7 +11,7 @@ decisions and milestone plan.
 
 - `include/` — public headers, all inside `namespace mgkl` (flat layout on purpose)
 - `src/` — implementation (`libmgkl_core.so`, CMake alias `mgkl::core`)
-- `example/` — echo server
+- `example/` — game-side demo: framed echo, heartbeat timeout kick, broadcast
 - `test/` — doctest unit suite (wired into ctest)
 - `bench/` — echo benchmark (server + independent load client), sendfile fixture,
   reproducible sanitizer stress script
@@ -54,6 +54,25 @@ no install rules.
   no `using` in headers. Consumers opt in with `using namespace mgkl;`.
 
 ## Milestone log
+
+### M4 — Game side (feat/m4)
+
+**Problem:** TcpServer/TcpClient exposed raw byte streams with no framing or
+message types, there was no codec layer to share with the upcoming HTTP work,
+and no in-repo demo of heartbeat timeouts or periodic fanout.
+
+**Approach:** abstract `Codec` (`decode(Buffer&)` + `encode`) with a
+`CodecMessage{msgId, payload}`; `LengthPrefixedCodec` framing (magic "MGKL",
+version, msgId, length, all big-endian, 16 MiB payload cap); the `testserver`
+example grows three tiers on one framed connection: echo, heartbeat timeout
+kick via `runEvery`, and periodic broadcast fanout via `runEvery`, plus a
+matching demo client (`--idle` with `--duration` above the server timeout
+exercises the kick).
+
+**Data:** 53 unit/integration cases (codec header layout, byte-split and
+multi-frame decoding, bad magic/version/oversize rejection) pass under plain,
+ASan, TSan and UBSan; demo verified end-to-end (echo, heartbeat ack, broadcast,
+idle kick).
 
 ### M3 — Core capabilities (feat/m3)
 

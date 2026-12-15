@@ -57,6 +57,9 @@ public:
 
     void shutdown();
 
+    // 强制双向关闭（线程安全）；已排队的发送会先尝试写出，随后关闭连接
+    void forceClose();
+
     void setConnectionCallback(const ConnectionCallback & cb) {
         connectionCallback_ = cb;
     }
@@ -114,6 +117,8 @@ private:
     void sendInLoop(const void * data, size_t len);
 
     void shutdownInLoop();
+
+    void forceCloseInLoop();
 
     // file 封装待发送的文件 fd，shared_ptr 保证操作完成或废弃时 fd 被关闭
     void sendFileInLoop(const FileSendTask & task);

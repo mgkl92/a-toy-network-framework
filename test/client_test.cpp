@@ -176,6 +176,38 @@ TEST_CASE("TcpClient destruction mid-connect cancels watchdog and in-flight fd")
     CHECK(client == nullptr);
 }
 
+TEST_CASE("TcpConnection forceClose tears down both directions") {
+    EventLoop loop;
+
+    TcpServer server(&loop, AnyAddress(0, "127.0.0.1"), "force-close");
+    server.setMessageCallback([](const TcpConnectionPtr &, Buffer * buf, Timestamp) {
+        buf->retrieveAll();
+    });
+    server.start();
+
+    TcpClient client(&loop, AnyAddress(server.listenAddress().toPort(), "127.0.0.1"), "fc-client");
+
+    bool up = false;
+    bool down = false;
+
+    client.setConnectionCallback([&loop, &up, &down](const TcpConnectionPtr & conn) {
+        if (conn->connected()) {
+            up = true;
+            conn->forceClose();
+        } else if (up) {
+            down = true;
+            loop.quit();
+        }
+    });
+
+    loop.runAfter(2.0, [&loop]() { loop.quit(); });
+    client.connect();
+    loop.loop();
+
+    CHECK(up);
+    CHECK(down);
+}
+
 TEST_CASE("TcpClient retries until server appears") {
     const uint16_t freePort = grabFreePort();
 
