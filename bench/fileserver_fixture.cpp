@@ -1,0 +1,58 @@
+// sendfile + backpressure + graceful-close fixture used by bench/tsan_stress.sh
+// content is a deterministic pattern so no external md5 is needed
+#include "TcpServer.hpp"
+#include "Buffer.hpp"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unistd.h>
+
+using namespace mgkl;
+
+static constexpr size_t kFileBytes = 1 << 20;
+
+static void writePatternFile(const char * path) {
+    std::string data;
+    data.resize(kFileBytes);
+    for (size_t i = 0; i < data.size(); ++i)
+        data[i] = static_cast<char>((i * 31 + 7) % 251);
+    FILE * f = ::fopen(path, "wb");
+    fwrite(data.data(), 1, data.size(), f);
+    fclose(f);
+}
+
+int main(int argc, char ** argv) {
+    int port = argc > 1 ? std::atoi(argv[1]) : 18081;
+    const char * path = "/tmp/mgkl_pattern.bin";
+    writePatternFile(path);
+
+    EventLoop loop;
+    AnyAddress addr(static_cast<uint16_t>(port), "127.0.0.1");
+    TcpServer server(&loop, addr, "fileserver");
+    server.setThreadNum(2);
+
+    server.setMessageCallback([path](const TcpConnectionPtr & conn, Buffer * buf, Timestamp) {
+        std::string msg = buf->retrieveAllAsString();
+
+        if (msg.find("SEND") != std::string::npos) {
+            int fd = ::open(path, O_RDONLY);
+            struct stat st;
+            ::fstat(fd, &st);
+            conn->sendFile(fd, 0, st.st_size);
+        } else if (msg.find("BIG") != std::string::npos) {
+            conn->send(std::string(4u << 20, 'z'));
+        } else if (msg.find("BYE") != std::string::npos) {
+            conn->shutdown();
+        } else {
+            conn->send(msg);
+        }
+    });
+
+    server.start();
+    loop.loop();
+    return 0;
+}

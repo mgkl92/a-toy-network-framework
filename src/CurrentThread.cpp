@@ -1,5 +1,7 @@
 #include "CurrentThread.hpp"
 
+namespace mgkl {
+
 namespace CurrentThread {
     // 线程局部变量
     __thread int t_cachedTid = 0;
@@ -10,3 +12,5 @@ namespace CurrentThread {
         }
     }
 } // namespace CurrentThread
+
+}  // namespace mgkl

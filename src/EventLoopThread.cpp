@@ -1,6 +1,8 @@
 #include "EventLoop.hpp"
 #include "EventLoopThread.hpp"
 
+namespace mgkl {
+
 EventLoopThread::EventLoopThread(const ThreadInitCallback & cb, const std::string & name):
     loop_(nullptr),
     exiting_(false),
@@ -54,3 +56,5 @@ void EventLoopThread::threadFunc() {
     std::unique_lock<std::mutex> lock(mutex_);
     loop_ = nullptr;
 }
+
+}  // namespace mgkl

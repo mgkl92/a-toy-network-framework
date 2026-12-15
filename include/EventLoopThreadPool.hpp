@@ -9,6 +9,8 @@
 #include <vector>
 #include <memory>
 
+namespace mgkl {
+
 class EventLoop;
 class EventLoopThread;
 
@@ -53,3 +55,5 @@ private:
 
     std::vector<EventLoop *> loops_;
 };
+
+}  // namespace mgkl

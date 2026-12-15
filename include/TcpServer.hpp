@@ -2,7 +2,7 @@
 
 #include "EventLoop.hpp"
 #include "Acceptor.hpp"
-#include "InetAddress.hpp"
+#include "AnyAddress.hpp"
 #include "NonCopyable.hpp"
 #include "EventLoopThreadPool.hpp"
 #include "Callbacks.hpp"
@@ -15,6 +15,8 @@
 #include <functional>
 #include <atomic>
 
+namespace mgkl {
+
 class TcpServer {
 public:
     using ThreadInitCallback = std::function<void(EventLoop *)>;
@@ -25,7 +27,7 @@ public:
     };
 
     TcpServer(EventLoop * loop,
-              const InetAddress & listenAddr,
+              const AnyAddress & listenAddr,
               const std::string & namArg,
               Option option = kNoReusePort);
 
@@ -52,7 +54,7 @@ public:
     void start();
 
 private:
-    void newConnection(int sockfd, const InetAddress & peerAddr);
+    void newConnection(int sockfd, const AnyAddress & peerAddr);
 
     void removeConnection(const TcpConnectionPtr & connection);
 
@@ -86,3 +88,5 @@ private:
 
     ConnectionMap connections_;
 };
+
+}  // namespace mgkl

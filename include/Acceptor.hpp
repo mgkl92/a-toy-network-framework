@@ -4,15 +4,17 @@
 #include "Socket.hpp"
 #include "Channel.hpp"
 
+namespace mgkl {
+
 class EventLoop;
-class InetAddress;
+class AnyAddress;
 
 // 监听 sockfd 及相关处理方法
 class Acceptor: NonCopyable {
 public:
-    using NewConnectionCallback = std::function<void(int sockfd, const InetAddress &)>;
+    using NewConnectionCallback = std::function<void(int sockfd, const AnyAddress &)>;
 
-    Acceptor(EventLoop * loop, const InetAddress & listenAddr, bool reuseport);
+    Acceptor(EventLoop * loop, const AnyAddress & listenAddr, bool reuseport);
 
     ~Acceptor();
 
@@ -40,3 +42,5 @@ private:
     NewConnectionCallback NewConnectionCallback_;
     bool listenning_;
 };
+
+}  // namespace mgkl

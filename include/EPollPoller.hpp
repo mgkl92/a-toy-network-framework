@@ -6,6 +6,8 @@
 #include <vector>
 #include <sys/epoll.h>
 
+namespace mgkl {
+
 class Channel;
 
 // EPoll 实现
@@ -34,3 +36,5 @@ private:
 
     EventList events_;
 };
+
+}  // namespace mgkl

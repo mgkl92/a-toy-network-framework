@@ -10,6 +10,8 @@
 #include <string.h>
 #include <sys/socket.h>
 
+namespace mgkl {
+
 static EventLoop * checkLoopNotNull(EventLoop * loop) {
     if (loop == nullptr) {
         LOG_FATAL("%s:%s:%d mainLoop is null!\n", __FILE__, __FUNCTION__, __LINE__);
@@ -17,7 +19,7 @@ static EventLoop * checkLoopNotNull(EventLoop * loop) {
     return loop;
 }
 
-TcpServer::TcpServer(EventLoop * loop, const InetAddress & listenAddr, const std::string & name, Option option):
+TcpServer::TcpServer(EventLoop * loop, const AnyAddress & listenAddr, const std::string & name, Option option):
     loop_(checkLoopNotNull(loop)),
     ipPort_(listenAddr.toIpPort()),
     name_(name),
@@ -64,7 +66,7 @@ void TcpServer::start() {
     }
 }
 
-void TcpServer::newConnection(int sockfd, const InetAddress & peerAddr) {
+void TcpServer::newConnection(int sockfd, const AnyAddress & peerAddr) {
     loop_->assertInLoopThread();
 
     EventLoop * ioLoop = threadPool_->getNextLoop();
@@ -76,14 +78,14 @@ void TcpServer::newConnection(int sockfd, const InetAddress & peerAddr) {
     std::string connName = name_ + buf;
     LOG_INFO("TcpServer::newConnection [%s] - new connection [%s] from %s\n", name_.c_str(), connName.c_str(), peerAddr.toIpPort().c_str());
 
-    sockaddr_in local;
+    sockaddr_storage local;
     ::memset(&local, 0, sizeof(local));
     socklen_t addrlen = sizeof(local);
     if (::getsockname(sockfd, (sockaddr *)&local, &addrlen) < 0) {
         LOG_ERROR("sockets::getLocalAddr");
     }
 
-    InetAddress localAddr(local);
+    AnyAddress localAddr(local);
     TcpConnectionPtr conn(new TcpConnection(ioLoop, connName, sockfd, localAddr, peerAddr));
 
     connections_[connName] = conn;
@@ -109,3 +111,5 @@ void TcpServer::removeConnectionInLoop(const TcpConnectionPtr & conn) {
     EventLoop * ioLoop = conn->getLoop();
     ioLoop->queueInLoop(std::bind(&TcpConnection::connectDestroyed, conn));
 }
+
+}  // namespace mgkl

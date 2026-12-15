@@ -3,6 +3,8 @@
 #include <sys/time.h>
 #include <time.h>
 
+namespace mgkl {
+
 Timestamp::Timestamp():
     microSecondsSinceEpoch_(0) {}
 
@@ -41,3 +43,5 @@ std::string Timestamp::toString() const {
 
     return str;
 }
+
+}  // namespace mgkl

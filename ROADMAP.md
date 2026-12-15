@@ -46,6 +46,9 @@ use for small services/games, and a resume-grade demo of kernel + protocol work.
   drop write-only `Logger::logLevel_` / unused `EventLoop::isLooping`, bundle
   `(file, offset, count)` clump into a FileSendTask type, revisit Socket-as-generic-fd
   guard in `sendFile`.
+- From the M2 review (low priority): bench client hygiene — rename shadowing
+  `recv` vector, size_t payload option, replace `goto reset` with helper,
+  measured elapsed for throughput, check fcntl/epoll_ctl returns.
 - `InetAddress` → `AnyAddress` (`sockaddr_storage`, IPv4/IPv6 dual stack, getnameinfo);
   full call-site update through Socket/Acceptor/Connector/callbacks.
 - Namespace `mgkl`; remove global `using` leakage from headers; CMake target reorg;

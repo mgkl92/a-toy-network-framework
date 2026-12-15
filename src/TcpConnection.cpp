@@ -13,6 +13,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+namespace mgkl {
+
 static EventLoop * checkLoopNotNull(EventLoop * loop) {
     if (!loop) {
         LOG_FATAL("%s:%s:%d mainLoop is null!\n", __FILE__, __FUNCTION__, __LINE__);
@@ -21,7 +23,7 @@ static EventLoop * checkLoopNotNull(EventLoop * loop) {
     return loop;
 }
 
-TcpConnection::TcpConnection(EventLoop * loop, const std::string & name, int sockfd, const InetAddress & localAddr, const InetAddress & peerAddr):
+TcpConnection::TcpConnection(EventLoop * loop, const std::string & name, int sockfd, const AnyAddress & localAddr, const AnyAddress & peerAddr):
     loop_(checkLoopNotNull(loop)),
     name_(name),
     state_(kConnecting),
@@ -187,10 +189,10 @@ void TcpConnection::handleWrite() {
 
         if (n > 0) {
             outputBuffer_.retrieve(n);
-        } else if (savedErrno != EAGAIN && savedErrno != EWOULDBLOCK) {
+        } else if (!isRetryableErrno(savedErrno)) {
             // 真实的写错误：必须停止监听 EPOLLOUT 并走关闭流程，否则会错误自旋
             LOG_ERROR("TcpConnection::handleWrite fd=%d errno=%d", channel_->fd(), savedErrno);
-            pendingFileSend_ = nullptr;
+            pendingFileSend_.reset();
             handleClose();
             return;
         }
@@ -199,9 +201,9 @@ void TcpConnection::handleWrite() {
     if (outputBuffer_.readableBytes() == 0) {
         // 输出缓冲排空后，续传排队的 sendFile 任务
         if (pendingFileSend_) {
-            std::function<void()> task = std::move(pendingFileSend_);
-            pendingFileSend_ = nullptr;
-            task();
+            FileSendTask task = std::move(*pendingFileSend_);
+            pendingFileSend_.reset();
+            sendFileInLoop(task);
         }
 
         // task 若仍有剩余文件数据会重新置位 pendingFileSend_ 并保持 EPOLLOUT
@@ -227,7 +229,7 @@ void TcpConnection::handleClose() {
 
     LOG_INFO("TcpConnection::handleClose fd=%d state=%d\n", channel_->fd(), (int)state_);
 
-    pendingFileSend_ = nullptr;
+    pendingFileSend_.reset();
     setState(kDisconnected);
     channel_->disableAll();
 
@@ -262,15 +264,25 @@ void TcpConnection::sendFile(int fileDescriptor, off_t offset, size_t count) {
         return;
     }
 
-    // Socket 持有 fd，生命周期结束时（完成/丢弃/异常）统一关闭
-    std::shared_ptr<Socket> file(new Socket(fileDescriptor));
+    // ScopedFd 持有 fd，生命周期结束时（完成/丢弃/异常）统一关闭
+    FileSendTask task { std::make_shared<ScopedFd>(fileDescriptor), offset, count };
 
-    loop_->runInLoop([conn = shared_from_this(), file, offset, count]() {
-        conn->sendFileInLoop(file, offset, count);
+    loop_->runInLoop([conn = shared_from_this(), task]() {
+        conn->sendFileInLoop(task);
     });
 }
 
-void TcpConnection::sendFileInLoop(const std::shared_ptr<Socket> & file, off_t offset, size_t count) {
+void TcpConnection::deferFileSend(const FileSendTask & task) {
+    if (pendingFileSend_) {
+        LOG_ERROR("TcpConnection::deferFileSend - overwrite pending file send");
+    }
+    pendingFileSend_ = task;
+    if (!channel_->isWriting()) {
+        channel_->enableWriting();
+    }
+}
+
+void TcpConnection::sendFileInLoop(const FileSendTask & task) {
     loop_->assertInLoopThread();
 
     if (state_ != kConnected) {
@@ -280,22 +292,15 @@ void TcpConnection::sendFileInLoop(const std::shared_ptr<Socket> & file, off_t o
 
     // 输出路径被占用时排队等待，由 handleWrite 排空后驱动续传（避免忙轮询重入队）
     if (channel_->isWriting() || outputBuffer_.readableBytes() > 0) {
-        if (pendingFileSend_) {
-            LOG_ERROR("TcpConnection::sendFileInLoop - overwrite pending file send");
-        }
-        pendingFileSend_ = [this, file, offset, count]() {
-            sendFileInLoop(file, offset, count);
-        };
-        if (!channel_->isWriting()) {
-            channel_->enableWriting();
-        }
+        deferFileSend(task);
         return;
     }
 
-    ssize_t n = ::sendfile(socket_->fd(), file->fd(), &offset, count);
+    off_t offset = task.offset;
+    ssize_t n = ::sendfile(socket_->fd(), task.file->fd(), &offset, task.count);
 
     if (n >= 0) {
-        size_t remaining = count - static_cast<size_t>(n);
+        size_t remaining = task.count - static_cast<size_t>(n);
 
         if (remaining == 0) {
             if (writeCompleteCallback_) {
@@ -303,16 +308,10 @@ void TcpConnection::sendFileInLoop(const std::shared_ptr<Socket> & file, off_t o
             }
         } else {
             // 短写：等待可写事件续传
-            pendingFileSend_ = [this, file, offset, remaining]() {
-                sendFileInLoop(file, offset, remaining);
-            };
-            channel_->enableWriting();
+            deferFileSend(FileSendTask { task.file, offset, remaining });
         }
-    } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
-        pendingFileSend_ = [this, file, offset, count]() {
-            sendFileInLoop(file, offset, count);
-        };
-        channel_->enableWriting();
+    } else if (isRetryableErrno(errno)) {
+        deferFileSend(FileSendTask { task.file, offset, task.count });
     } else {
         LOG_ERROR("TcpConnection::sendFileInLoop errno=%d", errno);
         if (errno == EPIPE || errno == ECONNRESET) {
@@ -320,3 +319,5 @@ void TcpConnection::sendFileInLoop(const std::shared_ptr<Socket> & file, off_t o
         }
     }
 }
+
+}  // namespace mgkl

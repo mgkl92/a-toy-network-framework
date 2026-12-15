@@ -8,6 +8,8 @@
 #include <condition_variable>
 #include <string>
 
+namespace mgkl {
+
 class EventLoop;
 
 class EventLoopThread: NonCopyable {
@@ -35,3 +37,5 @@ private:
 
     ThreadInitCallback callback_;
 };
+
+}  // namespace mgkl
