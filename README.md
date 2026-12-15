@@ -13,7 +13,7 @@ decisions and milestone plan.
 - `src/` — implementation (`libmgkl_core.so`, CMake alias `mgkl::core`)
 - `example/` — game-side demo: framed echo, heartbeat timeout kick, broadcast
 - `test/` — doctest unit suite (wired into ctest)
-- `bench/` — echo benchmark (server + independent load client), sendfile fixture,
+- `bench/` — TCP echo benchmark, sendfile fixture, ARQ-vs-KCP UDP benchmark,
   reproducible sanitizer stress script
 
 ## Build
@@ -42,6 +42,8 @@ no install rules.
 ```sh
 ./build/bench/mgkl_echo_bench server --port 18000 --threads 4 &
 ./build/bench/mgkl_echo_bench client --port 18000 --conns 200 --size 512 --duration 5 [--short] [--rst]
+./build/bench/mgkl_udp_bench --stack both --mode bulk --bytes 4194304
+./build/bench/mgkl_udp_bench --stack both --mode ping --pings 200 --drop 100
 ```
 
 ## Conventions
@@ -54,6 +56,26 @@ no install rules.
   no `using` in headers. Consumers opt in with `using namespace mgkl;`.
 
 ## Milestone log
+
+### M5 — UDP & reliable datagram (feat/m5)
+
+**Problem:** the library had no datagram API and no reliability layer for
+lossy links; game traffic was TCP-only.
+
+**Approach:** `DgramEndpoint/Server/Client` with peer-address callbacks;
+`ArqSession` single-peer ARQ with a 24-byte big-endian header, seq + cumulative
+ACK + 32-bit SACK, a 32-packet sliding window, 1200-byte MTU segmentation,
+200 ms RTO with exponential backoff, 3-duplicate-ACK fast retransmit, and
+message-level reassembly; deterministic loss-relay tests cover RTO and fast
+retransmit separately.
+
+**Data:** 61 unit/integration cases (IPv4/IPv6 datagram echo, empty datagrams,
+fragmented/empty messages, 40-packet window fill, RTO and fast retransmit under
+a lossy UDP relay) pass under plain, ASan, TSan and UBSan. `mgkl_udp_bench`
+on loopback (Debug, 4 MiB bulk, no loss): ARQ 21.1 MiB/s vs vendored KCP
+37.6 MiB/s; 200-ping average RTT 0.07 ms vs 0.06 ms. With 1% per-direction
+datagram drop (2 MiB): ARQ 16.8 MiB/s vs KCP 24.6 MiB/s; ping average
+2.05 ms vs 0.39 ms. Official KCP (MIT) is vendored under `bench/kcp/`.
 
 ### M4 — Game side (feat/m4)
 

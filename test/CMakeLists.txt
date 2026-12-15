@@ -5,6 +5,8 @@ add_executable(mgkl_tests
     address_test.cpp
     timer_test.cpp
     codec_test.cpp
+    dgram_test.cpp
+    arq_test.cpp
     asynclog_test.cpp
     signal_test.cpp
     client_test.cpp
