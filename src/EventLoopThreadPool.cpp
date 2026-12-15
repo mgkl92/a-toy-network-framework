@@ -12,6 +12,7 @@ EventLoopThreadPool::~EventLoopThreadPool() {
 }
 
 void EventLoopThreadPool::start(const ThreadInitCallback & cb) {
+    baseLoop_->assertInLoopThread();
     started_ = true;
 
     for (int i = 0; i < numThreads_; ++i) {
@@ -30,6 +31,9 @@ void EventLoopThreadPool::start(const ThreadInitCallback & cb) {
 }
 
 EventLoop * EventLoopThreadPool::getNextLoop() {
+    // next_ 是普通 int：安全性依赖"仅 base loop 线程调用"这一不变式
+    baseLoop_->assertInLoopThread();
+
     EventLoop * loop = baseLoop_;
 
     if (!loops_.empty()) {

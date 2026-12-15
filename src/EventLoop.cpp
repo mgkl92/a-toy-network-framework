@@ -6,14 +6,15 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <assert.h>
 #include <errno.h>
 #include <memory>
 
 // one Loop per Thread
-__thread EventLoop * t_loopInThisThread = nullptr;
+static __thread EventLoop * t_loopInThisThread = nullptr;
 
-// 默认超时事件：10s
-const int kPollTimeMs = 10e4;
+// 默认超时时间：10s
+const int kPollTimeMs = 10000;
 
 // 创建 wakeupFd 用来唤醒 Sub Reactor 来处理新的 Channel
 int createEventfd() {
@@ -49,6 +50,8 @@ EventLoop::EventLoop():
 }
 
 EventLoop::~EventLoop() {
+    assert(!looping_);
+
     wakeupChannel_->disableAll();
     wakeupChannel_->remove();
 
@@ -58,7 +61,7 @@ EventLoop::~EventLoop() {
 
 void EventLoop::loop() {
     looping_ = true;
-    quit_ = false;
+    // 注意：此处不再重置 quit_，quit() 先于 loop() 到达时循环立即退出
 
     LOG_INFO("EventLoop %p start looping\n", this);
 
@@ -76,6 +79,10 @@ void EventLoop::loop() {
         doPendingFunctors();
     }
 
+    // 退出前补跑一轮已入队的 functor（它们引用的对象由 shared_ptr 保活），
+    // 避免静默丢弃；functor 在 quit 后再次自排队属于编程错误，不再执行
+    doPendingFunctors();
+
     LOG_INFO("EventLoop %p stop looping.\n", this);
 
     looping_ = false;
@@ -88,6 +95,13 @@ void EventLoop::quit() {
     // 将会唤醒 Main Reactor
     if (!isInLoopThread()) {
         wakeup();
+    }
+}
+
+void EventLoop::assertInLoopThread() {
+    if (!isInLoopThread()) {
+        LOG_FATAL("EventLoop::assertInLoopThread failed: loop %p is in thread %d, current is %d\n",
+                  this, threadId_, CurrentThread::tid());
     }
 }
 

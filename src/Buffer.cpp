@@ -1,6 +1,6 @@
 #include "Buffer.hpp"
 
-#include <error.h>
+#include <sys/socket.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -43,7 +43,9 @@ ssize_t Buffer::readFd(int fd, int * saveErrno) {
 }
 
 ssize_t Buffer::writeFd(int fd, int * saveErrno) {
-    ssize_t n = ::write(fd, peek(), readableBytes());
+    // socket-oriented write: MSG_NOSIGNAL prevents SIGPIPE when the peer
+    // has already closed (this library targets Linux sockets)
+    ssize_t n = ::send(fd, peek(), readableBytes(), MSG_NOSIGNAL);
 
     if (n < 0) {
         *saveErrno = errno;

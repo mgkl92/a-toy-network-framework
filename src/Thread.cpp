@@ -1,6 +1,7 @@
 #include "Thread.hpp"
 #include "CurrentThread.hpp"
 
+#include <assert.h>
 #include <memory>
 #include <semaphore.h>
 
@@ -22,6 +23,8 @@ Thread::~Thread() {
 }
 
 void Thread::start() {
+    assert(!started_);
+
     started_ = true;
 
     // 信号量
@@ -38,11 +41,14 @@ void Thread::start() {
 
     // 因为线程之间执行无序，所以需要等待 tid_ 的生成
     sem_wait(&sem);
+    sem_destroy(&sem);
 }
 
 void Thread::join() {
-    joined_ = true;
-    thread_->join();
+    if (thread_ && !joined_) {
+        joined_ = true;
+        thread_->join();
+    }
 }
 
 void Thread::setDefaultName() {

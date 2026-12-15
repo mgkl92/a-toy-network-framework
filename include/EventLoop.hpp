@@ -55,6 +55,13 @@ public:
         return threadId_ == CurrentThread::tid();
     }
 
+    // 断言调用发生在 loop 所在线程（跨线程状态篡改的第一道防线）
+    void assertInLoopThread();
+
+    bool isLooping() const {
+        return looping_;
+    }
+
 private:
     void handleRead();
 

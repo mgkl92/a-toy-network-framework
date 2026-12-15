@@ -21,7 +21,8 @@ use for small services/games, and a resume-grade demo of kernel + protocol work.
 
 ### M1 — Kernel bug fixes (fixes before features)
 
-- SIGPIPE immunity: `MSG_NOSIGNAL` on all send paths (no global `signal(SIGPIPE, SIG_IGN)`).
+- SIGPIPE immunity: `MSG_NOSIGNAL` on all `send`/`writev` paths; `TcpServer::start()`
+  ignores SIGPIPE once as belt for the `sendfile(2)` path only (sendfile has no MSG flag).
 - `TcpConnection::send()`: copy caller's string (muduo semantics), no dangling `const char*`
   captured across threads; consistent `shared_from_this()` keep-alive.
 - Missing `return` after disconnected check in `sendInLoop`; `sendFileInLoop` unconditional
@@ -38,7 +39,13 @@ use for small services/games, and a resume-grade demo of kernel + protocol work.
 
 - Tests + sanitizers wired into CMake; TCP echo benchmark tool (client/server, p50/p99,
   long/short connections) lands **here** — it is M1/M2's acceptance harness and doubles
-  as the library's first dogfooding consumer.
+  as the library's first dogfooding consumer. The M1 TSan evidence must become
+  reproducible from the repo via this harness + `-DENABLE_TSAN=ON`.
+- Carry-over refactor items from the M1 review: shared retryable-errno helper
+  (`isRetryableErrno`), one mechanism for internal invariants (assert vs LOG_FATAL),
+  drop write-only `Logger::logLevel_` / unused `EventLoop::isLooping`, bundle
+  `(file, offset, count)` clump into a FileSendTask type, revisit Socket-as-generic-fd
+  guard in `sendFile`.
 - `InetAddress` → `AnyAddress` (`sockaddr_storage`, IPv4/IPv6 dual stack, getnameinfo);
   full call-site update through Socket/Acceptor/Connector/callbacks.
 - Namespace `mgkl`; remove global `using` leakage from headers; CMake target reorg;

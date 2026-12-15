@@ -22,7 +22,12 @@ std::string Timestamp::toString() const {
     char str[128] = { 0 };
     time_t secondsSinceEpoch =
         static_cast<time_t>(microSecondsSinceEpoch_ / kMicroSecondsPerSecond);
-    tm * tm_time = localtime(&secondsSinceEpoch);
+    struct tm tm_buf;
+    struct tm * tm_time = localtime_r(&secondsSinceEpoch, &tm_buf);
+
+    if (tm_time == nullptr) {
+        return "<invalid timestamp>";
+    }
 
     snprintf(str,
              sizeof(str) / sizeof(char),

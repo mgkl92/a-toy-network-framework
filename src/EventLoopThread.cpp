@@ -11,9 +11,15 @@ EventLoopThread::EventLoopThread(const ThreadInitCallback & cb, const std::strin
 }
 
 EventLoopThread::~EventLoopThread() {
-    exiting_ = true;
-    if (loop_ != nullptr) {
-        loop_->quit();
+    EventLoop * loop = nullptr;
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        exiting_ = true;
+        loop = loop_;
+    }
+
+    if (loop != nullptr) {
+        loop->quit();
         thread_.join();
     }
 }

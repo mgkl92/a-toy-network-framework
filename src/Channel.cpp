@@ -29,14 +29,18 @@ void Channel::tie(const std::shared_ptr<void> & obj) {
 }
 
 void Channel::update() {
+    loop_->assertInLoopThread();
     loop_->updateChannel(this);
 }
 
 void Channel::remove() {
+    loop_->assertInLoopThread();
     loop_->removeChannel(this);
 }
 
 void Channel::handleEvent(Timestamp receiveTime) {
+    loop_->assertInLoopThread();
+
     if (tied_) {
         // 将 weak_ptr 提升为 shared_ptr
         std::shared_ptr<void> guard = tie_.lock();

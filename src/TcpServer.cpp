@@ -4,7 +4,9 @@
 
 #include <cstdio>
 #include <functional>
+#include <mutex>
 #include <netinet/in.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/socket.h>
 
@@ -23,33 +25,48 @@ TcpServer::TcpServer(EventLoop * loop, const InetAddress & listenAddr, const std
     threadPool_(new EventLoopThreadPool(loop, name)),
     connectionCallback_(),
     messageCallback_(),
-    nextConnId_(1),
-    started_(0) {
+    numThreads_(0),
+    started_(0),
+    nextConnId_(1) {
     acceptor_->setNewConnectionCallback(std::bind(&TcpServer::newConnection, this, std::placeholders::_1, std::placeholders::_2));
 }
 
 TcpServer::~TcpServer() {
+    // connections_ 的不变式：只在 base loop 线程修改（newConnection/removeConnectionInLoop
+    // 均已断言），析构也必须满足同一前提
+    loop_->assertInLoopThread();
+
     for (auto & item : connections_) {
         TcpConnectionPtr conn(item.second);
         item.second.reset();
 
-        conn->getLoop()->runInLoop(std::bind(&TcpConnection::connectDestroted, conn));
+        // 摘除指回 *this 的裸指针回调，server 先于连接销毁也不会 UAF
+        conn->setCloseCallback(CloseCallback());
+        conn->getLoop()->runInLoop(std::bind(&TcpConnection::connectDestroyed, conn));
     }
 }
 
 void TcpServer::setThreadNum(int numThreads) {
-    int numThreads_ = numThreads;
+    // 局部同名变量曾遮蔽成员，导致 numThreads_ 永远未初始化
+    numThreads_ = numThreads;
     threadPool_->setThreadNum(numThreads_);
 }
 
 void TcpServer::start() {
     if (started_.fetch_add(1) == 0) {
+        // MSG_NOSIGNAL covers send()/writev() paths, but sendfile(2) has no
+        // MSG flag, so ignore SIGPIPE once as defense in depth
+        static std::once_flag s_sigpipeOnce;
+        std::call_once(s_sigpipeOnce, []() { ::signal(SIGPIPE, SIG_IGN); });
+
         threadPool_->start(threadInitCallback_);
         loop_->runInLoop(std::bind(&Acceptor::listen, acceptor_.get()));
     }
 }
 
 void TcpServer::newConnection(int sockfd, const InetAddress & peerAddr) {
+    loop_->assertInLoopThread();
+
     EventLoop * ioLoop = threadPool_->getNextLoop();
 
     char buf[64] = { 0 };
@@ -84,9 +101,11 @@ void TcpServer::removeConnection(const TcpConnectionPtr & conn) {
 }
 
 void TcpServer::removeConnectionInLoop(const TcpConnectionPtr & conn) {
+    loop_->assertInLoopThread();
+
     LOG_INFO("TcpServer::removeConnectionInLoop [%s] - connection %s\n", name_.c_str(), conn->name().c_str());
 
     connections_.erase(conn->name());
     EventLoop * ioLoop = conn->getLoop();
-    ioLoop->queueInLoop(std::bind(&TcpConnection::connectDestroted, conn));
+    ioLoop->queueInLoop(std::bind(&TcpConnection::connectDestroyed, conn));
 }
