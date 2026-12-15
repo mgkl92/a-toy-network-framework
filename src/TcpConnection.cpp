@@ -159,7 +159,9 @@ void TcpConnection::connectEstablished() {
 void TcpConnection::connectDestroyed() {
     loop_->assertInLoopThread();
 
-    if (state_ == kConnected) {
+    // kDisconnecting: shutdown() 已发出但 FIN/关闭事件尚未走完，服务器析构
+    // 时也必须落到 kDisconnected，否则析构断言会触发
+    if (state_ == kConnected || state_ == kDisconnecting) {
         setState(kDisconnected);
         channel_->disableAll();
 

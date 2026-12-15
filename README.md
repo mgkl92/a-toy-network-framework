@@ -11,10 +11,11 @@ decisions and milestone plan.
 
 - `include/` — public headers, all inside `namespace mgkl` (flat layout on purpose)
 - `src/` — implementation (`libmgkl_core.so`, CMake alias `mgkl::core`)
-- `example/` — game-side demo: framed echo, heartbeat timeout kick, broadcast
+- `example/` — game demo (framed echo/heartbeat/broadcast) and HTTP/1.1 demo
 - `test/` — doctest unit suite (wired into ctest)
 - `bench/` — TCP echo benchmark, sendfile fixture, ARQ-vs-KCP UDP benchmark,
-  reproducible sanitizer stress script
+  wrk reports, reproducible sanitizer stress script
+- `tls/` — `mgkl_tls` (OpenSSL server-side TLS wrapper), keeps `mgkl_core` OpenSSL-free
 
 ## Build
 
@@ -56,6 +57,27 @@ no install rules.
   no `using` in headers. Consumers opt in with `using namespace mgkl;`.
 
 ## Milestone log
+
+### M6 — Web side (feat/m6)
+
+**Problem:** no HTTP layer; the server-side TLS integration shape was still an
+open decision.
+
+**Approach:** HTTP/1.1 on top of `Codec`: `HttpCodec` cuts Content-Length
+messages (no chunked), `HttpRequest`/`HttpResponse` parse/build, and
+`HttpServer` routes requests, preserves pipelining order, keeps connections
+alive, and sweeps idle keep-alive sockets via `runEvery`. `HttpServer` now
+takes an `HttpTransport`: plain TCP is the default, while `mgkl_tls` provides
+a memory-BIO `TlsConnection` wrapper above `TcpConnection` (server-side
+OpenSSL 3.x/4.x, TLS 1.2/1.3, self-signed certs, no ALPN/HTTP2/client).
+`mgkl_core` stays OpenSSL-free. wrk data is committed in
+`bench/http_wrk_report.md`.
+
+**Data:** 69 unit/integration cases (parser, split/pipelined codec, HTTP/1.1
+keep-alive, Connection: close, idle timeout, TLS 1.3 + TLS 1.2 HTTPS requests)
+pass under plain, ASan, TSan and UBSan. wrk 4 threads / 128 connections / 5 s:
+**40,777 req/s**, avg 3.12 ms, p99 5.67 ms; HTTPS wrk 4 threads / 64
+connections: **33,365 req/s**, avg 2.29 ms, p99 14.66 ms.
 
 ### M5 — UDP & reliable datagram (feat/m5)
 

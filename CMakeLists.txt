@@ -51,6 +51,7 @@ find_package(Threads REQUIRED)
 enable_testing()
 
 add_subdirectory(src)
+add_subdirectory(tls)
 add_subdirectory(example)
 add_subdirectory(test)
 add_subdirectory(bench)
