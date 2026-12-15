@@ -1,5 +1,6 @@
 #include "TcpServer.hpp"
 #include "Logger.hpp"
+#include "SignalSource.hpp"
 
 #include <string>
 
@@ -42,6 +43,12 @@ private:
 int main([[maybe_unused]] int argc, [[maybe_unused]] char const * argv[]) {
     EventLoop loop;
     AnyAddress addr(8080);
+
+    // Ctrl-C / SIGTERM 走 signalfd，优雅退出事件循环
+    SignalSource shutdown(&loop, { SIGINT, SIGTERM }, [&loop](int sig) {
+        LOG_INFO("received signal %d, shutting down", sig);
+        loop.quit();
+    });
 
     EchoServer server(&loop, addr, "EchoServer");
 

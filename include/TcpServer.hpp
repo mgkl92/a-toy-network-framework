@@ -51,6 +51,9 @@ public:
 
     void setThreadNum(int numThreads);
 
+    // 真实监听地址（port=0 时含内核分配端口；start() 后有效）
+    AnyAddress listenAddress() const;
+
     void start();
 
 private:

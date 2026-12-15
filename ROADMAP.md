@@ -56,7 +56,7 @@ use for small services/games, and a resume-grade demo of kernel + protocol work.
 
 ### M3 — Core capabilities
 
-- **Timer: hierarchical time wheel** — 3 levels x 64 slots @ 100 ms tick (span ~26.7 h),
+- **Timer: hierarchical time wheel** — 3 levels x 64 slots @ 100 ms tick (span 64^3 x 0.1s ~ 7.28 h),
   overflow list for beyond-span timers, per-loop periodic timerfd as tick driver.
   `EventLoop` facade: `runAfter / runEvery / runAt(Timestamp) / cancel(TimerId)`;
   wall-clock recurrences (`runDailyAt / runWeeklyAt / runMonthlyAt / runYearlyAt`) computed

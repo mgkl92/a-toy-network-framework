@@ -21,9 +21,10 @@ class EventLoop;
 class Socket;
 
 class TcpConnection: NonCopyable, public std::enable_shared_from_this<TcpConnection> {
-    // 仅允许 TcpServer 创建/持有：堆上 + shared_ptr 是 shared_from_this 的前提，
+    // 仅允许 TcpServer/TcpClient 创建：堆上 + shared_ptr 是 shared_from_this 的前提，
     // 栈上构造会让 enable_shared_from_this 成为 UB
     friend class TcpServer;
+    friend class TcpClient;
 
 public:
     EventLoop * getLoop() const {

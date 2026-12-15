@@ -3,6 +3,10 @@ add_executable(mgkl_tests
     buffer_test.cpp
     timestamp_test.cpp
     address_test.cpp
+    timer_test.cpp
+    asynclog_test.cpp
+    signal_test.cpp
+    client_test.cpp
     eventloop_test.cpp
 )
 
