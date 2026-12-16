@@ -1,18 +1,18 @@
 add_executable(mgkl_tests
-    main.cpp
-    buffer_test.cpp
-    timestamp_test.cpp
-    address_test.cpp
-    timer_test.cpp
-    codec_test.cpp
-    dgram_test.cpp
-    arq_test.cpp
-    http_test.cpp
-    tls_test.cpp
-    asynclog_test.cpp
-    signal_test.cpp
-    client_test.cpp
-    eventloop_test.cpp
+    main.cc
+    buffer_test.cc
+    timestamp_test.cc
+    address_test.cc
+    timer_test.cc
+    codec_test.cc
+    dgram_test.cc
+    arq_test.cc
+    http_test.cc
+    tls_test.cc
+    async_log_test.cc
+    signal_test.cc
+    client_test.cc
+    event_loop_test.cc
 )
 
 target_include_directories(mgkl_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

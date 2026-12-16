@@ -47,14 +47,24 @@ no install rules.
 ./build/bench/mgkl_udp_bench --stack both --mode ping --pings 200 --drop 100
 ```
 
+## Code style
+
+C++ follows the Google C++ Style Guide: 2-space indent, 80-column limit,
+PascalCase functions/types, snake_case variables/fields (trailing `_` for
+class data members, struct fields plain snake_case), `kPascalCase`
+constants/enumerators, `#ifndef` header
+guards, and `.h`/`.cc` lowercase snake_case filenames. `.clang-format` carries
+the clang-format Google preset plus project include grouping.
+
 ## Conventions
 
-- Conventional Commits in English; work happens on `feat/mN` branches.
+- Conventional Commits in English; work happens on `feat` branches.
 - Invariants: **thread-affinity violations** abort via `LOG_FATAL` (active in
   release); **programmer state invariants** use `assert()` (debug only).
 - Code comments are mixed Chinese/English (historical, kept as-is).
 - No global-scope leaks: everything in `mgkl`, file-scope constants `static`,
-  no `using` in headers. Consumers opt in with `using namespace mgkl;`.
+  no `using` in headers. Consumers qualify names or use explicit `using`
+  declarations; using-directives are avoided.
 
 ## Milestone log
 
@@ -66,7 +76,7 @@ open decision.
 **Approach:** HTTP/1.1 on top of `Codec`: `HttpCodec` cuts Content-Length
 messages (no chunked), `HttpRequest`/`HttpResponse` parse/build, and
 `HttpServer` routes requests, preserves pipelining order, keeps connections
-alive, and sweeps idle keep-alive sockets via `runEvery`. `HttpServer` now
+alive, and sweeps idle keep-alive sockets via `RunEvery`. `HttpServer` now
 takes an `HttpTransport`: plain TCP is the default, while `mgkl_tls` provides
 a memory-BIO `TlsConnection` wrapper above `TcpConnection` (server-side
 OpenSSL 3.x/4.x, TLS 1.2/1.3, self-signed certs, no ALPN/HTTP2/client).
@@ -105,11 +115,11 @@ datagram drop (2 MiB): ARQ 16.8 MiB/s vs KCP 24.6 MiB/s; ping average
 message types, there was no codec layer to share with the upcoming HTTP work,
 and no in-repo demo of heartbeat timeouts or periodic fanout.
 
-**Approach:** abstract `Codec` (`decode(Buffer&)` + `encode`) with a
+**Approach:** abstract `Codec` (`Decode(Buffer&)` + `Encode`) with a
 `CodecMessage{msgId, payload}`; `LengthPrefixedCodec` framing (magic "MGKL",
 version, msgId, length, all big-endian, 16 MiB payload cap); the `testserver`
 example grows three tiers on one framed connection: echo, heartbeat timeout
-kick via `runEvery`, and periodic broadcast fanout via `runEvery`, plus a
+kick via `RunEvery`, and periodic broadcast fanout via `RunEvery`, plus a
 matching demo client (`--idle` with `--duration` above the server timeout
 exercises the kick).
 
@@ -126,7 +136,7 @@ server-side only (no outbound connections for clients/tools/benchmarks).
 
 **Approach:** hierarchical time wheel (3x64 @100ms + overflow list + dynamic
 NextDelay repeats) driven by a per-loop timerfd and exposed as
-`runAfter/runEvery/runAt/cancel` plus wall-clock
+`RunAfter/RunEvery/RunAt/cancel` plus wall-clock
 `runDailyAt/WeeklyAt/MonthlyAt/YearlyAt` (mktime, DST-safe recompute);
 `AsyncLogging` double-buffer writer thread with `LogFile` size+daily roll
 (daily roll is the wheel's first consumer) and Logger threshold/pluggable-sink
@@ -171,7 +181,7 @@ accumulated dangling `Channel*` entries.
 
 **Approach:** three fix commits — crashes (`MSG_NOSIGNAL`/`SIG_IGN` belt,
 payload copy + `shared_from_this` pinning, abort-on-FATAL, null-safe join),
-lifecycle logic (write-drain state machine, `sendFile` fd ownership via
+lifecycle logic (write-drain state machine, `SendFile` fd ownership via
 `ScopedFd` with deferred continuation instead of busy re-queue, error paths now
 tear down, EPOLL_CTL_DEL erases poller entries), thread affinity
 (`assertInLoopThread` across Channel/TcpConnection/TcpServer, `localtime_r`,
