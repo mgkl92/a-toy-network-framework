@@ -66,6 +66,25 @@ the clang-format Google preset plus project include grouping.
   no `using` in headers. Consumers qualify names or use explicit `using`
   declarations; using-directives are avoided.
 
+## Architecture refactor notes
+
+The `refact` branch hardens the milestone-complete codebase without changing the
+public feature set:
+
+- `Codec` uses typed `CodecStatus` and `std::optional` encoding; HTTP framing and
+  parsing share one `HttpRequestParser` per connection.
+- HTTP transports expose opaque `HttpSession` handles; TLS uses a separate
+  `TlsSession` state machine and keeps OpenSSL out of `mgkl_core`.
+- `EventLoop` accepts an injected `Poller` and `WallClock`; cross-thread posting
+  goes through `EventLoop::Poster` instead of a racy alive flag.
+- Setup/validation failures return `Status`/`Ok()` where practical; send paths
+  report acceptance; `TcpConnection` applies backpressure by pausing reads at
+  the high-water mark, and TLS/ARQ/AsyncLogging have bounded pending queues.
+- `Logger` supports independent instances; `AsyncLogging::Flush(bool sync)`
+  synchronizes flush/optional fsync.
+- Current validation: 83 unit/integration cases (559 assertions), ctest smoke,
+  and TSan/ASan/UBSan stress runs.
+
 ## Milestone log
 
 ### M6 — Web side (feat/m6)

@@ -19,7 +19,9 @@ class AnyAddress {
 
   explicit AnyAddress(uint16_t port, const std::string& ip = "127.0.0.1");
 
-  explicit AnyAddress(const sockaddr_storage& storage) : storage_(storage) {}
+  explicit AnyAddress(const sockaddr_storage& storage)
+      : storage_(storage),
+        valid_(storage.ss_family == AF_INET || storage.ss_family == AF_INET6) {}
 
   std::string ToIp() const;
 
@@ -30,6 +32,9 @@ class AnyAddress {
   sa_family_t Family() const {
     return static_cast<sa_family_t>(storage_.ss_family);
   }
+
+  // false 表示 IP 解析失败并回退到 127.0.0.1（或 AF_UNSPEC 默认构造）
+  bool IsValid() const { return valid_; }
 
   bool IsIPv4() const { return Family() == AF_INET; }
 
@@ -45,12 +50,16 @@ class AnyAddress {
 
   socklen_t SockAddrLen() const;
 
-  void SetSockAddr(const sockaddr_storage& storage) { storage_ = storage; }
+  void SetSockAddr(const sockaddr_storage& storage) {
+    storage_ = storage;
+    valid_ = storage.ss_family == AF_INET || storage.ss_family == AF_INET6;
+  }
 
  private:
   void InitIpAndPort(uint16_t port, const char* ip);
 
   sockaddr_storage storage_;
+  bool valid_ = false;
 };
 
 }  // namespace mgkl

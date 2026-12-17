@@ -1,20 +1,9 @@
 #include "channel.h"
 
-#include <sys/epoll.h>
-
 #include "event_loop.h"
 #include "logger.h"
 
 namespace mgkl {
-
-// 空事件
-const int Channel::kNoneEvent = 0;
-
-// （紧急）读事件
-const int Channel::kReadEvent = (EPOLLIN | EPOLLPRI);
-
-// 写事件
-const int Channel::kWriteEvent = EPOLLOUT;
 
 Channel::Channel(EventLoop* loop, int fd)
     : loop_(loop), fd_(fd), events_(0), revents_(0), index_(-1), tied_(false) {}
@@ -53,29 +42,29 @@ void Channel::HandleEvent(Timestamp receive_time) {
 void Channel::HandleEventWithGuard(Timestamp receive_time) {
   LOG_INFO("channel handleEvent revents:%d\n", revents_);
 
-  // shutdown
-  if ((revents_ & EPOLLHUP) && !(revents_ & EPOLLIN)) {
+  // close（HUP 且无读事件；有读事件时先消费数据，下一轮再关闭）
+  if ((revents_ & kCloseEvent) && !(revents_ & kReadEvent)) {
     if (close_callback_) {
       close_callback_();
     }
   }
 
   // error
-  if (revents_ & EPOLLERR) {
+  if (revents_ & kErrorEvent) {
     if (error_callback_) {
       error_callback_();
     }
   }
 
   // read
-  if (revents_ & (EPOLLIN | EPOLLPRI)) {
+  if (revents_ & kReadEvent) {
     if (read_callback_) {
       read_callback_(receive_time);
     }
   }
 
   // write
-  if (revents_ & EPOLLOUT) {
+  if (revents_ & kWriteEvent) {
     if (write_callback_) {
       write_callback_();
     }

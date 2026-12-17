@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "codec.h"
@@ -24,10 +25,10 @@ class LengthPrefixedCodec : public Codec {
   static constexpr size_t kHeaderBytes = 13;
   static constexpr uint32_t kMaxPayloadBytes = 16u * 1024 * 1024;
 
-  bool Decode(Buffer& buf, Timestamp receive_time,
-              const MessageCallback& cb) override;
+  CodecStatus Decode(Buffer& buf, Timestamp receive_time,
+                     const MessageCallback& cb) override;
 
-  std::string Encode(const CodecMessage& message) const override;
+  std::optional<std::string> Encode(const CodecMessage& message) const override;
 };
 
 }  // namespace mgkl

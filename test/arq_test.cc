@@ -162,6 +162,42 @@ TEST_CASE("ArqSession fast-retransmits after three duplicate ACKs") {
   CHECK(run.client.rto_fires == 0);  // 3 个重复 ACK 应在 RTO 前触发
 }
 
+TEST_CASE(
+    "ArqSession resets reassembly between sequential fragmented messages") {
+  EventLoop loop;
+
+  ArqSession server(&loop, AnyAddress(0, "127.0.0.1"), "arq-seq-srv");
+  ArqSession client(&loop, AnyAddress(0, "127.0.0.1"), "arq-seq-cli");
+
+  std::vector<std::string> got;
+  const int kCount = 10;
+
+  server.SetMessageCallback([&](const std::string& message) {
+    got.push_back(message);
+
+    if (got.size() == static_cast<size_t>(kCount)) {
+      loop.Quit();
+    }
+  });
+
+  client.Connect(server.LocalAddress());
+
+  for (int i = 0; i < kCount; ++i) {
+    client.Send(Patterned(5000 + static_cast<size_t>(i) * 7));
+  }
+
+  loop.RunAfter(3.0, [&loop]() { loop.Quit(); });
+  loop.Loop();
+
+  REQUIRE(got.size() == static_cast<size_t>(kCount));
+
+  for (int i = 0; i < kCount; ++i) {
+    CHECK(got[i] == Patterned(5000 + static_cast<size_t>(i) * 7));
+  }
+  CHECK(server.stats().messages_received == static_cast<uint64_t>(kCount));
+  CHECK(server.stats().invalid_fragments == 0);
+}
+
 TEST_CASE("ArqSession fills the 32-packet sliding window") {
   EventLoop loop;
 

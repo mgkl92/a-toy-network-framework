@@ -1,10 +1,12 @@
 #ifndef MGKL_INCLUDE_POLLER_H_
 #define MGKL_INCLUDE_POLLER_H_
 
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
 #include "non_copyable.h"
+#include "status.h"
 #include "timestamp.h"
 
 namespace mgkl {
@@ -27,13 +29,19 @@ class Poller {
 
   bool HasChannel(Channel* channel) const;
 
-  static Poller* NewDefaultPoller(EventLoop* loop);
+  bool Ok() const { return error_.Ok(); }
+
+  const Status& Error() const { return error_; }
+
+  static std::unique_ptr<Poller> NewDefaultPoller(EventLoop* loop);
 
  protected:
   using ChannelMap = std::unordered_map<int, Channel*>;
 
   // 对 Channel 封装的 fd 进行管理
   ChannelMap channels_;
+
+  Status error_;
 
  private:
   // Poller 所属 EventLoop 对象

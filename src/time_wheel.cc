@@ -6,6 +6,17 @@
 
 namespace mgkl {
 
+namespace {
+
+int64_t TicksForDelay(int64_t delay_us) {
+  if (delay_us <= 0) {
+    return 1;
+  }
+  return std::max<int64_t>(1, (delay_us - 1) / TimeWheel::kTickUs + 1);
+}
+
+}  // namespace
+
 TimeWheel::TimerId TimeWheel::Schedule(int64_t delay_us, Callback cb,
                                        NextDelay next_delay) {
   auto entry = std::make_unique<Entry>();
@@ -13,8 +24,7 @@ TimeWheel::TimerId TimeWheel::Schedule(int64_t delay_us, Callback cb,
   entry->cb = std::move(cb);
   entry->next_delay = std::move(next_delay);
 
-  int64_t ticks = delay_us > 0 ? delay_us / kTickUs : 0;
-  entry->expire_tick = current_tick_ + std::max<int64_t>(1, ticks);
+  entry->expire_tick = current_tick_ + TicksForDelay(delay_us);
 
   Entry* raw = entry.get();
   entries_.emplace(raw->id, std::move(entry));
@@ -130,8 +140,7 @@ void TimeWheel::HandleExpired(Entry* e) {
     }
 
     int64_t delay = std::max<int64_t>(0, e->next_delay());
-    int64_t ticks = std::max<int64_t>(1, delay / kTickUs);
-    e->expire_tick = current_tick_ + ticks;
+    e->expire_tick = current_tick_ + TicksForDelay(delay);
     InsertEntry(e);
   } else {
     Callback cb = std::move(e->cb);

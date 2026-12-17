@@ -1,9 +1,12 @@
 #ifndef MGKL_INCLUDE_ACCEPTOR_H_
 #define MGKL_INCLUDE_ACCEPTOR_H_
 
+#include <memory>
+
 #include "channel.h"
 #include "non_copyable.h"
 #include "socket.h"
+#include "status.h"
 
 namespace mgkl {
 
@@ -28,7 +31,12 @@ class Acceptor : NonCopyable {
   bool Listenning() const { return listenning_; }
 
   // 监听本地端口
-  void Listen();
+  // 在 loop 线程调用；失败时返回状态并保留 Error()
+  Status Listen();
+
+  bool Ok() const { return error_.Ok(); }
+
+  const Status& Error() const { return error_; }
 
   // bind 后（含 port=0 自动分配）的真实地址
   const AnyAddress& Address() const { return listen_addr_; }
@@ -36,13 +44,14 @@ class Acceptor : NonCopyable {
  private:
   void HandleRead();
 
-  Socket accept_socket_;
+  std::unique_ptr<Socket> accept_socket_;
   AnyAddress listen_addr_;
 
   // 封装 sockfd 及其感兴趣的事件和处理函数
-  Channel accept_channel_;
+  std::unique_ptr<Channel> accept_channel_;
   NewConnectionCallback new_connection_callback_;
   bool listenning_;
+  Status error_;
 };
 
 }  // namespace mgkl

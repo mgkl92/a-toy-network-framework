@@ -60,12 +60,21 @@ class Logger : NonCopyable {
   // sink(immediate): immediate=true 时要求立刻可见（FATAL 前）
   using Sink = std::function<void(const char* line, int len, bool immediate)>;
 
+  // 独立实例可注入；阈值/sink 为实例状态
+  explicit Logger(int threshold = kInfo);
+
+  ~Logger() = default;
+
   static Logger& Instance();
 
   // 启动期设置一次；传 nullptr 恢复默认 stdout（FATAL 例外：始终同步写 stderr）
   void SetSink(Sink sink);
 
-  // 低于阈值的日志整行丢弃（含格式化前的字符串构建成本已省去，宏仍格式化一次，玩具级取舍）
+  // 实例级阈值
+  void SetLevel(int level) { threshold_ = level; }
+  int Level() const { return threshold_.load(); }
+
+  // 兼容宏/默认 logger 的静态入口：转发到 Instance()
   static void SetThreshold(int level);
   static int Threshold();
 
@@ -74,9 +83,7 @@ class Logger : NonCopyable {
   static void DefaultSink(const char* line, int len, bool immediate);
 
  private:
-  Logger() = default;
-
-  static std::atomic<int> threshold_;
+  std::atomic<int> threshold_;
 
   std::mutex sink_mutex_;
   Sink sink_;

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "non_copyable.h"
@@ -18,9 +19,17 @@ struct CodecMessage {
   std::string payload;
 };
 
+enum class CodecStatus {
+  kOk,
+  kInvalidData,
+  kMessageTooLarge,
+  kUnsupported,
+};
+
 // 协议编解码抽象（muduo Decode(Buffer&) 契约）：
-// - Decode 从连接读缓冲中消费完整消息，每解出一条回调一次
-// - Encode 生成待发送字节；协议无法编码时返回空串
+// - Decode 从连接读缓冲中消费完整消息，每解出一条回调一次；kOk 也涵盖
+//   仅收到半包、等待更多字节的情况
+// - Encode 生成待发送字节；无法编码返回 nullopt（不再用空串表示失败）
 // 实现需无状态或自行保证线程安全：同一连接的消息回调固定在其 loop 线程
 class Codec : NonCopyable {
  public:
@@ -28,11 +37,11 @@ class Codec : NonCopyable {
 
   virtual ~Codec() = default;
 
-  // 返回 false 表示协议错误（非法魔数/版本/长度），调用方应关闭连接
-  virtual bool Decode(Buffer& buf, Timestamp receive_time,
-                      const MessageCallback& cb) = 0;
+  virtual CodecStatus Decode(Buffer& buf, Timestamp receive_time,
+                             const MessageCallback& cb) = 0;
 
-  virtual std::string Encode(const CodecMessage& message) const = 0;
+  virtual std::optional<std::string> Encode(
+      const CodecMessage& message) const = 0;
 };
 
 }  // namespace mgkl

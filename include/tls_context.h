@@ -6,6 +6,7 @@
 #include <openssl/ssl.h>
 
 #include "non_copyable.h"
+#include "status.h"
 
 namespace mgkl {
 
@@ -24,8 +25,13 @@ class TlsContext : NonCopyable {
 
   SSL_CTX* NativeHandle() const { return ctx_; }
 
+  bool Ok() const { return error_.Ok() && ctx_ != nullptr; }
+
+  const Status& Error() const { return error_; }
+
  private:
   SSL_CTX* ctx_;
+  Status error_;
 };
 
 }  // namespace mgkl

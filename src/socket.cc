@@ -15,17 +15,21 @@ namespace mgkl {
 
 Socket::~Socket() { ::close(sockfd_); }
 
-void Socket::BindAddress(const AnyAddress& local_addr) {
+Status Socket::BindAddress(const AnyAddress& local_addr) {
   if (0 !=
       ::bind(sockfd_, local_addr.GetSockAddr(), local_addr.SockAddrLen())) {
-    LOG_FATAL("bind sockfd:%d fail\n", sockfd_);
+    return Status::Failure(ErrorCode::kBind, errno);
   }
+
+  return Status::Success();
 }
 
-void Socket::Listen() {
+Status Socket::Listen() {
   if (0 != ::listen(sockfd_, 1024)) {
-    LOG_FATAL("listen sockfd:%d fail\n", sockfd_);
+    return Status::Failure(ErrorCode::kListen, errno);
   }
+
+  return Status::Success();
 }
 
 int Socket::Accept(AnyAddress* peer_addr) {

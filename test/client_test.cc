@@ -256,4 +256,36 @@ TEST_CASE("TcpClient retries until server appears") {
   delete server;
   CHECK(did_connect);
 }
+
+TEST_CASE("TcpClient ignores an unparsable server address") {
+  EventLoop loop;
+  TcpClient client(&loop, "not-a-host-port", "bad-addr");
+  bool failed = false;
+  client.SetConnectionCallback([&](const TcpConnectionPtr& conn) {
+    if (!conn->Connected()) {
+      failed = true;
+    }
+  });
+
+  client.Connect();
+  loop.RunAfter(0.05, [&loop]() { loop.Quit(); });
+  loop.Loop();
+
+  CHECK_FALSE(client.Connected());
+  CHECK_FALSE(failed);
+}
+
+TEST_CASE("TcpServer Start reports bind failure") {
+  EventLoop loop;
+  TcpServer first(&loop, AnyAddress(0, "127.0.0.1"), "first");
+  REQUIRE(first.Start().Ok());
+
+  const uint16_t port = first.ListenAddress().ToPort();
+  TcpServer second(&loop, AnyAddress(port, "127.0.0.1"), "second");
+  const Status status = second.Start();
+
+  CHECK_FALSE(status.Ok());
+  CHECK(status.code == ErrorCode::kBind);
+}
+
 }  // namespace mgkl

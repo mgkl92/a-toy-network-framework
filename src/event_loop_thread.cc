@@ -14,15 +14,17 @@ EventLoopThread::EventLoopThread(const ThreadInitCallback& cb,
       callback_(cb) {}
 
 EventLoopThread::~EventLoopThread() {
-  EventLoop* loop = nullptr;
   {
     std::unique_lock<std::mutex> lock(mutex_);
     exiting_ = true;
-    loop = loop_;
+
+    // 持锁 Quit，避免线程刚清空 loop_ 并销毁栈上 EventLoop 后再解引用
+    if (loop_ != nullptr) {
+      loop_->Quit();
+    }
   }
 
-  if (loop != nullptr) {
-    loop->Quit();
+  if (thread_.Started()) {
     thread_.Join();
   }
 }
@@ -50,6 +52,9 @@ void EventLoopThread::ThreadFunc() {
   {
     std::unique_lock<std::mutex> lock(mutex_);
     loop_ = &loop;
+    if (exiting_) {
+      loop.Quit();
+    }
     cond_.notify_one();
   }
 

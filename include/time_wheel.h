@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "non_copyable.h"
+#include "wall_clock.h"
 
 namespace mgkl {
 
@@ -29,7 +30,7 @@ class TimeWheel : NonCopyable {
 
   static constexpr TimerId kInvalidTimerId = 0;
 
-  // delayUs <= 0 时在下个 tick 触发
+  // delayUs <= 0 时在下个 tick 触发；正延迟向上取整到 tick，避免早触发
   TimerId Schedule(int64_t delay_us, Callback cb,
                    NextDelay next_delay = NextDelay());
 
@@ -70,21 +71,6 @@ class TimeWheel : NonCopyable {
   std::vector<Entry*> overflow_;
   std::unordered_map<TimerId, std::unique_ptr<Entry>> entries_;
 };
-
-namespace detail {
-
-// 墙钟调度延迟计算（系统本地时区，mktime 处理 DST 缺口；
-// 返回严格大于 0 的微秒数。nowSecs 为 time(2) 秒值）
-// dayMask: bit0=周日 ... bit6=周六；day=0 表示月末最后一天
-int64_t NextDailyDelayUs(int hour, int min, int sec, time_t now_secs);
-int64_t NextWeeklyDelayUs(int day_mask, int hour, int min, int sec,
-                          time_t now_secs);
-int64_t NextMonthlyDelayUs(int day, int hour, int min, int sec,
-                           time_t now_secs);
-int64_t NextYearlyDelayUs(int month, int day, int hour, int min, int sec,
-                          time_t now_secs);
-
-}  // namespace detail
 
 }  // namespace mgkl
 

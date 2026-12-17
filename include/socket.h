@@ -6,6 +6,7 @@
 
 #include "any_address.h"
 #include "non_copyable.h"
+#include "status.h"
 
 namespace mgkl {
 
@@ -44,9 +45,9 @@ class Socket : NonCopyable {
   int Fd() const { return sockfd_; }
 
   // 绑定 sockfd
-  void BindAddress(const AnyAddress& localaddr);
+  Status BindAddress(const AnyAddress& localaddr);
 
-  void Listen();
+  Status Listen();
 
   // 接受连接
   int Accept(AnyAddress* peeraddr);

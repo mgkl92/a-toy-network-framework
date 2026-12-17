@@ -14,58 +14,78 @@
 namespace mgkl {
 
 static int CreateNonblocking(sa_family_t family) {
-  int sockfd =
-      ::socket(family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_TCP);
-
-  if (sockfd < 0) {
-    LOG_FATAL("%s:%s:%d socket create fail errno:%d\n", __FILE__, __FUNCTION__,
-              __LINE__, errno);
-  }
-
-  return sockfd;
+  return ::socket(family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC,
+                  IPPROTO_TCP);
 }
 
 Acceptor::Acceptor(EventLoop* loop, const AnyAddress& listen_addr,
                    bool reuseport)
-    : accept_socket_(CreateNonblocking(listen_addr.Family())),
-      listen_addr_(listen_addr),
-      accept_channel_(loop, accept_socket_.Fd()),
-      listenning_(false) {
-  accept_socket_.SetReuseAddr(true);
+    : listen_addr_(listen_addr), listenning_(false) {
+  const int sockfd = CreateNonblocking(listen_addr.Family());
+
+  if (sockfd < 0) {
+    error_ = Status::Failure(ErrorCode::kSocketCreate, errno);
+    return;
+  }
+
+  accept_socket_.reset(new Socket(sockfd));
+  accept_socket_->SetReuseAddr(true);
   // reuseport 由调用方（TcpServer::Option）决定，此前被硬编码为 true
-  accept_socket_.SetResuePort(reuseport);
-  accept_socket_.BindAddress(listen_addr_);
+  accept_socket_->SetResuePort(reuseport);
+  error_ = accept_socket_->BindAddress(listen_addr_);
+
+  if (!error_.Ok()) {
+    return;
+  }
 
   // TcpServer::start() -> Acceptor.listen()
-  accept_channel_.SetReadCallback(std::bind(&Acceptor::HandleRead, this));
+  accept_channel_.reset(new Channel(loop, sockfd));
+  accept_channel_->SetReadCallback(std::bind(&Acceptor::HandleRead, this));
 }
 
 Acceptor::~Acceptor() {
-  accept_channel_.DisableAll();
-  accept_channel_.Remove();
+  if (accept_channel_) {
+    accept_channel_->DisableAll();
+    accept_channel_->Remove();
+  }
 }
 
-void Acceptor::Listen() {
+Status Acceptor::Listen() {
+  if (!error_.Ok()) {
+    return error_;
+  }
+
+  const Status status = accept_socket_->Listen();
+
+  if (!status.Ok()) {
+    error_ = status;
+    return error_;
+  }
+
   listenning_ = true;
-  accept_socket_.Listen();
 
   // port=0 时回读内核分配的端口，让服务器方能对外公布真实地址
   sockaddr_storage ss;
   socklen_t len = sizeof(ss);
   ::memset(&ss, 0, sizeof(ss));
 
-  if (::getsockname(accept_socket_.Fd(), (sockaddr*)&ss, &len) == 0) {
+  if (::getsockname(accept_socket_->Fd(), (sockaddr*)&ss, &len) == 0) {
     listen_addr_.SetSockAddr(ss);
   }
 
   // 将 Channel 注册到 Poller
-  accept_channel_.EnableReading();
+  accept_channel_->EnableReading();
+  return Status::Success();
 }
 
 // 读事件发生 -> 新用户连接
 void Acceptor::HandleRead() {
+  if (!accept_socket_) {
+    return;
+  }
+
   AnyAddress peer_addr;
-  int connfd = accept_socket_.Accept(&peer_addr);
+  int connfd = accept_socket_->Accept(&peer_addr);
 
   if (connfd >= 0) {
     if (new_connection_callback_) {

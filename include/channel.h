@@ -10,11 +10,12 @@
 namespace mgkl {
 
 // 使用前置类型声明，在实际 C++ 文件中包含相应的头文件，能够减少头文件内容的暴露
+class EPollPoller;
 class EventLoop;
+class Poller;
 
-// 封装 sockfd 和其感兴趣的 event, 如 EPOLLIN，EPOLLOUT 等
-//
-// 绑定 Poller 返回的具体事件？
+// 封装 fd 及 OS 无关的读写/关闭/错误事件；Poller 适配器负责把本地事件
+// 翻译成 Channel::k*Event 位图。Poller 通过 friend 访问注册簿记。
 class Channel : NonCopyable {
  public:
   using EventCallback = std::function<void()>;
@@ -44,11 +45,6 @@ class Channel : NonCopyable {
   void Tie(const std::shared_ptr<void>&);
 
   int Fd() const { return fd_; }
-
-  int Events() const { return events_; }
-
-  // 由 Poller 设置具体发生事件的集合
-  void SetRevents(int revents) { revents_ = revents; }
 
   // 启用/禁用事件
   void EnableReading() {
@@ -84,10 +80,6 @@ class Channel : NonCopyable {
 
   bool IsReading() const { return events_ & kReadEvent; }
 
-  int Index() const { return index_; }
-
-  void SetIndex(int index) { index_ = index; }
-
   // Channel 所属 EventLoop
   EventLoop* OwnerLoop() { return loop_; }
 
@@ -95,15 +87,29 @@ class Channel : NonCopyable {
   void Remove();
 
  private:
+  friend class EPollPoller;
+  friend class Poller;
+
+  // Poller 使用的注册簿记接口（不暴露给 Channel 使用者）
+  int Events() const { return events_; }
+
+  void SetRevents(int revents) { revents_ = revents; }
+
+  int Index() const { return index_; }
+
+  void SetIndex(int index) { index_ = index; }
+
   // 通过 Channel 所属 EventLoop 中的 Poller 进行事件注册
   void Update();
 
   // 事件处理
   void HandleEventWithGuard(Timestamp receive_time);
 
-  static const int kNoneEvent;   // 不对任何事件感兴趣
-  static const int kReadEvent;   // 读事件
-  static const int kWriteEvent;  // 写事件
+  static constexpr int kNoneEvent = 0x00;
+  static constexpr int kReadEvent = 0x01;
+  static constexpr int kWriteEvent = 0x02;
+  static constexpr int kCloseEvent = 0x04;
+  static constexpr int kErrorEvent = 0x08;
 
   // fd 所属事件循环对象
   EventLoop* loop_;

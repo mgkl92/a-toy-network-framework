@@ -32,6 +32,7 @@
 using mgkl::AnyAddress;
 using mgkl::Buffer;
 using mgkl::CodecMessage;
+using mgkl::CodecStatus;
 using mgkl::EventLoop;
 using mgkl::LengthPrefixedCodec;
 using mgkl::SignalSource;
@@ -42,6 +43,12 @@ using mgkl::TcpServer;
 using mgkl::Timestamp;
 
 namespace {
+
+std::string EncodeFrame(const LengthPrefixedCodec& codec,
+                        const CodecMessage& message) {
+  auto frame = codec.Encode(message);
+  return frame ? std::move(*frame) : std::string();
+}
 
 enum MessageId : uint32_t {
   kEchoReq = 1,
@@ -138,41 +145,43 @@ int RunServer(int argc, char** argv) {
              conn->PeerAddress().ToIpPort().c_str());
   });
 
-  server.SetMessageCallback([&codec, &peers_mutex, &peers](
-                                const TcpConnectionPtr& conn, Buffer* buf,
-                                Timestamp receive_time) {
-    const bool ok = codec.Decode(
-        *buf, receive_time, [&](const CodecMessage& msg, Timestamp) {
-          {
-            std::lock_guard<std::mutex> lock(peers_mutex);
-            auto it = peers.find(conn.get());
+  server.SetMessageCallback(
+      [&codec, &peers_mutex, &peers](const TcpConnectionPtr& conn, Buffer* buf,
+                                     Timestamp receive_time) {
+        const CodecStatus status = codec.Decode(
+            *buf, receive_time, [&](const CodecMessage& msg, Timestamp) {
+              {
+                std::lock_guard<std::mutex> lock(peers_mutex);
+                auto it = peers.find(conn.get());
 
-            if (it != peers.end()) {
-              it->second.last_seen = std::chrono::steady_clock::now();
-            }
-          }
+                if (it != peers.end()) {
+                  it->second.last_seen = std::chrono::steady_clock::now();
+                }
+              }
 
-          switch (msg.msg_id) {
-            case kEchoReq:
-              conn->Send(codec.Encode(CodecMessage{kEchoResp, msg.payload}));
-              break;
+              switch (msg.msg_id) {
+                case kEchoReq:
+                  conn->Send(
+                      EncodeFrame(codec, CodecMessage{kEchoResp, msg.payload}));
+                  break;
 
-            case kHeartbeat:
-              conn->Send(codec.Encode(CodecMessage{kHeartbeatAck, "pong"}));
-              break;
+                case kHeartbeat:
+                  conn->Send(
+                      EncodeFrame(codec, CodecMessage{kHeartbeatAck, "pong"}));
+                  break;
 
-            default:
-              LOG_INFO("peer %s: ignoring msgId=%u", conn->Name().c_str(),
-                       msg.msg_id);
-              break;
-          }
-        });
+                default:
+                  LOG_INFO("peer %s: ignoring msgId=%u", conn->Name().c_str(),
+                           msg.msg_id);
+                  break;
+              }
+            });
 
-    if (!ok) {
-      LOG_ERROR("peer %s: protocol error, closing", conn->Name().c_str());
-      conn->ForceClose();
-    }
-  });
+        if (status != CodecStatus::kOk) {
+          LOG_ERROR("peer %s: protocol error, closing", conn->Name().c_str());
+          conn->ForceClose();
+        }
+      });
 
   if (opts.heartbeat_timeout_sec > 0.0) {
     const auto timeout =
@@ -204,34 +213,35 @@ int RunServer(int argc, char** argv) {
 
       for (const TcpConnectionPtr& conn : idle) {
         LOG_INFO("peer %s: heartbeat timeout, kicking", conn->Name().c_str());
-        conn->Send(codec.Encode(CodecMessage{kKick, "heartbeat timeout"}));
+        conn->Send(
+            EncodeFrame(codec, CodecMessage{kKick, "heartbeat timeout"}));
         conn->ForceClose();
       }
     });
   }
 
   if (opts.broadcast_interval_sec > 0.0) {
-    loop.RunEvery(opts.broadcast_interval_sec,
-                  [&peers_mutex, &peers, &codec]() {
-                    std::vector<TcpConnectionPtr> targets;
+    loop.RunEvery(
+        opts.broadcast_interval_sec, [&peers_mutex, &peers, &codec]() {
+          std::vector<TcpConnectionPtr> targets;
 
-                    {
-                      std::lock_guard<std::mutex> lock(peers_mutex);
+          {
+            std::lock_guard<std::mutex> lock(peers_mutex);
 
-                      for (auto& item : peers) {
-                        if (TcpConnectionPtr conn = item.second.conn.lock()) {
-                          targets.push_back(conn);
-                        }
-                      }
-                    }
+            for (auto& item : peers) {
+              if (TcpConnectionPtr conn = item.second.conn.lock()) {
+                targets.push_back(conn);
+              }
+            }
+          }
 
-                    const std::string frame =
-                        codec.Encode(CodecMessage{kBroadcast, "server tick"});
+          const std::string frame =
+              EncodeFrame(codec, CodecMessage{kBroadcast, "server tick"});
 
-                    for (const TcpConnectionPtr& conn : targets) {
-                      conn->Send(frame);
-                    }
-                  });
+          for (const TcpConnectionPtr& conn : targets) {
+            conn->Send(frame);
+          }
+        });
   }
 
   server.Start();
@@ -291,7 +301,8 @@ int RunClient(int argc, char** argv) {
   client.SetConnectionCallback([&loop, &codec](const TcpConnectionPtr& conn) {
     if (conn->Connected()) {
       LOG_INFO("connected to %s", conn->PeerAddress().ToIpPort().c_str());
-      conn->Send(codec.Encode(CodecMessage{kEchoReq, "hello from client"}));
+      conn->Send(
+          EncodeFrame(codec, CodecMessage{kEchoReq, "hello from client"}));
     } else {
       LOG_INFO("disconnected");
       loop.Quit();
@@ -301,7 +312,7 @@ int RunClient(int argc, char** argv) {
   client.SetMessageCallback([&loop, &codec](const TcpConnectionPtr& conn,
                                             Buffer* buf,
                                             Timestamp receive_time) {
-    const bool ok = codec.Decode(
+    const CodecStatus status = codec.Decode(
         *buf, receive_time, [&](const CodecMessage& msg, Timestamp) {
           switch (msg.msg_id) {
             case kEchoResp:
@@ -327,7 +338,7 @@ int RunClient(int argc, char** argv) {
           }
         });
 
-    if (!ok) {
+    if (status != CodecStatus::kOk) {
       LOG_ERROR("protocol error from server, closing");
       loop.Quit();
     }
@@ -337,7 +348,7 @@ int RunClient(int argc, char** argv) {
     loop.RunEvery(opts.heartbeat_interval_sec, [&client, &codec]() {
       if (client.Connected()) {
         client.Connection()->Send(
-            codec.Encode(CodecMessage{kHeartbeat, "ping"}));
+            EncodeFrame(codec, CodecMessage{kHeartbeat, "ping"}));
       }
     });
   }

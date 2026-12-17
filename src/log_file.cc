@@ -1,6 +1,7 @@
 #include "log_file.h"
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <ctime>
 
@@ -72,11 +73,15 @@ void LogFile::Append(const char* line, size_t len) {
   }
 }
 
-void LogFile::Flush() {
+void LogFile::Flush(bool sync) {
   std::lock_guard<std::mutex> lock(mutex_);
 
   if (fp_) {
     ::fflush(fp_);
+
+    if (sync) {
+      ::fsync(::fileno(fp_));
+    }
   }
 }
 

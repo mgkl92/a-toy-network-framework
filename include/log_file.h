@@ -20,7 +20,8 @@ class LogFile : NonCopyable {
 
   void Append(const char* line, size_t len);
 
-  void Flush();
+  // sync=true 时额外 fsync（掉电持久性）；默认只 fflush 到 OS
+  void Flush(bool sync = false);
 
   // 强制滚动到新文件（按天回调用）
   void Roll();

@@ -1,30 +1,38 @@
 #ifndef MGKL_INCLUDE_HTTP_SERVER_H_
 #define MGKL_INCLUDE_HTTP_SERVER_H_
 
-#include <chrono>
+#include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 #include "any_address.h"
-#include "event_loop.h"
-#include "http_codec.h"
 #include "http_request.h"
 #include "http_response.h"
+#include "http_session.h"
 #include "http_transport.h"
 #include "non_copyable.h"
 
 namespace mgkl {
 
-// HTTP/1.1 服务器：HttpCodec 负责消息边界，本类负责路由、keep-alive、
-// pipelining 顺序响应与空闲连接回收；传输由 HttpTransport 注入。
-// 线程契约：构造/析构/start 在 EventLoop 线程；handler 在连接所属 IO 线程。
+class EventLoop;
+
+// HTTP/1.1 服务器：每连接 HttpRequestParser 负责消息边界，本类负责路由、
+// keep-alive、pipelining 顺序响应与空闲连接回收；传输由 HttpTransport 注入。
+// 每个连接的状态集中在 SessionState 中，仅在所属连接 loop 线程访问。
+// 线程契约：构造/析构/Start 在 EventLoop 线程；handler 在连接所属 IO 线程。
 class HttpServer : NonCopyable {
  public:
   using Handler = std::function<void(const HttpRequest&, HttpResponse*)>;
+
+  struct Stats {
+    uint64_t requests = 0;
+    uint64_t protocol_errors = 0;
+    uint64_t idle_closes = 0;
+    uint64_t send_failures = 0;
+    uint64_t closed_sessions = 0;
+  };
 
   HttpServer(EventLoop* loop, const AnyAddress& listen_addr, std::string name);
 
@@ -40,30 +48,26 @@ class HttpServer : NonCopyable {
   // <=0 关闭空闲回收
   void SetKeepAliveTimeout(double seconds) { keep_alive_timeout_ = seconds; }
 
-  void Start();
+  Status Start();
 
   AnyAddress ListenAddress() const { return transport_->ListenAddress(); }
 
- private:
-  void OnConnection(const TcpConnectionPtr& conn);
-  void OnMessage(const TcpConnectionPtr& conn, Buffer* buf,
-                 Timestamp receive_time);
-  void CheckIdle();
-  void SendError(const TcpConnectionPtr& conn, int status);
+  Stats GetStats() const;
 
-  struct PeerState {
-    std::weak_ptr<TcpConnection> conn;
-    std::chrono::steady_clock::time_point last_active;
-  };
+ private:
+  class SessionState;
+
+  void OnSession(const HttpSessionPtr& session);
 
   EventLoop* loop_;
-  HttpCodec codec_;
   Handler handler_;
   double keep_alive_timeout_;
-  EventLoop::TimerId idle_timer_id_;
-  std::mutex mutex_;
-  std::unordered_map<const TcpConnection*, PeerState> peers_;
   std::unique_ptr<HttpTransport> transport_;
+  std::atomic<uint64_t> requests_{0};
+  std::atomic<uint64_t> protocol_errors_{0};
+  std::atomic<uint64_t> idle_closes_{0};
+  std::atomic<uint64_t> send_failures_{0};
+  std::atomic<uint64_t> closed_sessions_{0};
 };
 
 }  // namespace mgkl

@@ -48,6 +48,23 @@ TcpConnection::TcpConnection(EventLoop* loop, const std::string& name,
   socket_->SetKeepAlive(true);
 }
 
+TcpConnectionPtr TcpConnection::Create(EventLoop* loop, std::string name,
+                                       int sockfd,
+                                       const AnyAddress& peer_addr) {
+  sockaddr_storage local;
+  ::memset(&local, 0, sizeof(local));
+  socklen_t addrlen = sizeof(local);
+
+  if (::getsockname(sockfd, reinterpret_cast<sockaddr*>(&local), &addrlen) <
+      0) {
+    LOG_ERROR("TcpConnection::Create getsockname failed");
+  }
+
+  AnyAddress local_addr(local);
+  return TcpConnectionPtr(
+      new TcpConnection(loop, name, sockfd, local_addr, peer_addr));
+}
+
 TcpConnection::~TcpConnection() {
   // 连接必须经历 connectDestroyed/handleClose 才能析构
   assert(state_ == kDisconnected);
@@ -56,22 +73,25 @@ TcpConnection::~TcpConnection() {
            channel_->Fd(), (int)state_);
 }
 
-void TcpConnection::Send(const std::string& buf) {
-  if (state_ == kConnected) {
-    if (loop_->IsInLoopThread()) {
-      SendInLoop(buf.c_str(), buf.size());
-    } else {
-      // cross-thread: the payload is copied into the lambda (the
-      // caller's string may die before the loop runs it), and the
-      // connection is kept alive via shared_from_this across the hop
-      loop_->RunInLoop([conn = shared_from_this(), msg = buf]() {
-        conn->SendInLoop(msg.data(), msg.size());
-      });
-    }
+bool TcpConnection::Send(const std::string& buf) {
+  if (state_ != kConnected) {
+    return false;
   }
+
+  if (loop_->IsInLoopThread()) {
+    return SendInLoop(buf.c_str(), buf.size());
+  }
+
+  // cross-thread: the payload is copied into the lambda (the
+  // caller's string may die before the loop runs it), and the
+  // connection is kept alive via shared_from_this across the hop
+  loop_->RunInLoop([conn = shared_from_this(), msg = buf]() {
+    conn->SendInLoop(msg.data(), msg.size());
+  });
+  return true;
 }
 
-void TcpConnection::SendInLoop(const void* data, size_t len) {
+bool TcpConnection::SendInLoop(const void* data, size_t len) {
   loop_->AssertInLoopThread();
 
   ssize_t nwrote = 0;
@@ -80,7 +100,7 @@ void TcpConnection::SendInLoop(const void* data, size_t len) {
 
   if (state_ == kDisconnected) {
     LOG_ERROR("disconnected, give up writing");
-    return;
+    return false;
   }
 
   if (!channel_->IsWriting() && output_buffer_.ReadableBytes() == 0) {
@@ -104,11 +124,22 @@ void TcpConnection::SendInLoop(const void* data, size_t len) {
   }
 
   if (!fault_error && remaining > 0) {
-    size_t old_len = output_buffer_.ReadableBytes();
-    if (old_len + remaining >= high_water_mark_ && old_len < high_water_mark_ &&
-        high_water_mark_callback_) {
-      loop_->QueueInLoop(std::bind(high_water_mark_callback_,
-                                   shared_from_this(), old_len + remaining));
+    const size_t old_len = output_buffer_.ReadableBytes();
+    const bool crossed_high_water = high_water_mark_ > 0 &&
+                                    old_len < high_water_mark_ &&
+                                    old_len + remaining >= high_water_mark_;
+
+    if (crossed_high_water) {
+      // 输出积压时暂停读事件，把背压传回对端，排空后再恢复
+      if (reading_) {
+        reading_ = false;
+        channel_->DisableReading();
+      }
+
+      if (high_water_mark_callback_) {
+        loop_->QueueInLoop(std::bind(high_water_mark_callback_,
+                                     shared_from_this(), old_len + remaining));
+      }
     }
 
     output_buffer_.Append((char*)data + nwrote, remaining);
@@ -116,6 +147,8 @@ void TcpConnection::SendInLoop(const void* data, size_t len) {
       channel_->EnableWriting();
     }
   }
+
+  return !fault_error;
 }
 
 void TcpConnection::Shutdown() {
@@ -154,6 +187,7 @@ void TcpConnection::ConnectEstablished() {
 
   SetState(kConnected);
   channel_->Tie(shared_from_this());
+  reading_ = true;
   channel_->EnableReading();
 
   if (connection_callback_) {
@@ -234,6 +268,12 @@ void TcpConnection::HandleWrite() {
     // task 若仍有剩余文件数据会重新置位 pendingFileSend_ 并保持 EPOLLOUT
     if (!pending_file_send_ && state_ != kDisconnected) {
       channel_->DisableWriting();
+
+      if (state_ == kConnected && !reading_) {
+        reading_ = true;
+        channel_->EnableReading();
+      }
+
       if (write_complete_callback_) {
         loop_->QueueInLoop(
             std::bind(write_complete_callback_, shared_from_this()));

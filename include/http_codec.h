@@ -2,25 +2,25 @@
 #define MGKL_INCLUDE_HTTP_CODEC_H_
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include "codec.h"
+#include "http_request_parser.h"
 
 namespace mgkl {
 
-// HTTP/1.x 消息边界编解码：只负责从字节流中切出完整请求/响应。
-// Decode 产出 CodecMessage{0, rawRequest}，由 HttpServer 解析；
-// Encode 原样返回 payload（payload 应是完整响应字节）。
-// 无成员状态，可被多连接共享；仅支持 Content-Length，不支持 chunked。
+// HTTP/1.x 字节帧适配器：把完整请求切为 CodecMessage，供通用 Codec 路径使用；
+// 边界策略与 HttpRequestParser 共享，HttpServer 直接使用解析器避免双重解析。
 class HttpCodec : public Codec {
  public:
-  static constexpr size_t kMaxHeaderBytes = 16 * 1024;
-  static constexpr size_t kMaxBodyBytes = 4 * 1024 * 1024;
+  static constexpr size_t kMaxHeaderBytes = HttpRequestParser::kMaxHeaderBytes;
+  static constexpr size_t kMaxBodyBytes = HttpRequestParser::kMaxBodyBytes;
 
-  bool Decode(Buffer& buf, Timestamp receive_time,
-              const MessageCallback& cb) override;
+  CodecStatus Decode(Buffer& buf, Timestamp receive_time,
+                     const MessageCallback& cb) override;
 
-  std::string Encode(const CodecMessage& message) const override;
+  std::optional<std::string> Encode(const CodecMessage& message) const override;
 };
 
 }  // namespace mgkl

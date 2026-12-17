@@ -23,22 +23,26 @@ static __thread EventLoop* t_loop_in_this_thread = nullptr;
 static const int kPollTimeMs = 10000;
 
 // 创建 wakeupFd 用来唤醒 Sub Reactor 来处理新的 Channel
-int CreateEventfd() {
-  int eventfd = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+int CreateEventfd(int* saved_errno) {
+  const int eventfd = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
 
-  if (eventfd < 0) {
-    LOG_FATAL("eventfd error:%d\n", errno);
+  if (eventfd < 0 && saved_errno) {
+    *saved_errno = errno;
   }
 
   return eventfd;
 }
 
 // 创建 100ms 周期 timerfd 用于驱动时间轮
-static int CreateTimerfd() {
-  int fd = ::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+static int CreateTimerfd(int* saved_errno) {
+  const int fd = ::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
 
   if (fd < 0) {
-    LOG_FATAL("timerfd_create error:%d\n", errno);
+    if (saved_errno) {
+      *saved_errno = errno;
+    }
+
+    return -1;
   }
 
   struct itimerspec howlong;
@@ -49,22 +53,65 @@ static int CreateTimerfd() {
   howlong.it_value = {0, tick_ns};
 
   if (::timerfd_settime(fd, 0, &howlong, nullptr) != 0) {
-    LOG_FATAL("timerfd_settime error:%d\n", errno);
+    if (saved_errno) {
+      *saved_errno = errno;
+    }
+
+    ::close(fd);
+    return -1;
   }
 
   return fd;
 }
 
 EventLoop::EventLoop()
+    : EventLoop(
+          [](EventLoop* loop) { return Poller::NewDefaultPoller(loop); }) {}
+
+EventLoop::EventLoop(PollerFactory factory)
+    : EventLoop(std::move(factory), MakeSystemWallClock()) {}
+
+EventLoop::EventLoop(PollerFactory factory,
+                     std::shared_ptr<WallClock> wall_clock)
     : looping_(false),
       quit_(false),
       thread_id_(current_thread::Tid()),
-      poller_(Poller::NewDefaultPoller(this)),
-      wakeup_fd_(CreateEventfd()),
-      wakeup_channel_(new Channel(this, wakeup_fd_)),
+      poller_(factory(this)),
+      wakeup_fd_(-1),
+      wakeup_channel_(nullptr),
       calling_pending_functors_(false),
-      timerfd_(CreateTimerfd()),
-      timer_channel_(new Channel(this, timerfd_)) {
+      wall_clock_(std::move(wall_clock)),
+      timerfd_(-1),
+      timer_channel_(nullptr) {
+  poster_ = std::shared_ptr<Poster>(new Poster(this));
+
+  if (!wall_clock_) {
+    wall_clock_ = MakeSystemWallClock();
+  }
+
+  if (!poller_ || !poller_->Ok()) {
+    error_ = poller_ ? poller_->Error()
+                     : Status::Failure(ErrorCode::kEventLoopInit, ENOMEM);
+    return;
+  }
+
+  int saved_errno = 0;
+  wakeup_fd_ = CreateEventfd(&saved_errno);
+
+  if (wakeup_fd_ < 0) {
+    error_ = Status::Failure(ErrorCode::kEventLoopInit, saved_errno);
+    return;
+  }
+
+  timerfd_ = CreateTimerfd(&saved_errno);
+
+  if (timerfd_ < 0) {
+    ::close(wakeup_fd_);
+    wakeup_fd_ = -1;
+    error_ = Status::Failure(ErrorCode::kEventLoopInit, saved_errno);
+    return;
+  }
+
   LOG_DEBUG("EventLoop created %p in thread %d\n", this, threadId_);
 
   if (t_loop_in_this_thread) {
@@ -76,9 +123,11 @@ EventLoop::EventLoop()
 
   // 保证 Main Reactor 能够唤醒 Sub Ractor
   // 设置 wapkeuFd 的事件类型及发生事件后的回调函数
+  wakeup_channel_.reset(new Channel(this, wakeup_fd_));
   wakeup_channel_->SetReadCallback(std::bind(&EventLoop::HandleRead, this));
   wakeup_channel_->EnableReading();
 
+  timer_channel_.reset(new Channel(this, timerfd_));
   timer_channel_->SetReadCallback(std::bind(&EventLoop::OnTimerTick, this));
   timer_channel_->EnableReading();
 }
@@ -87,22 +136,41 @@ EventLoop::~EventLoop() {
   assert(!looping_);
 
   {
-    // 与 wakeup() 互斥：确认没有在途 write 后才能关 fd
-    std::unique_lock<std::mutex> lock(mutex_);
-    *alive_flag_ = false;
+    // 与 Poster::Post 互斥：关闭投递口后再销毁 loop 资源
+    std::lock_guard<std::mutex> lock(poster_->mutex_);
+    poster_->alive_ = false;
+    poster_->loop_ = nullptr;
   }
 
-  wakeup_channel_->DisableAll();
-  wakeup_channel_->Remove();
-  timer_channel_->DisableAll();
-  timer_channel_->Remove();
+  if (wakeup_channel_) {
+    wakeup_channel_->DisableAll();
+    wakeup_channel_->Remove();
+  }
 
-  ::close(timerfd_);
-  ::close(wakeup_fd_);
-  t_loop_in_this_thread = nullptr;
+  if (timer_channel_) {
+    timer_channel_->DisableAll();
+    timer_channel_->Remove();
+  }
+
+  if (timerfd_ >= 0) {
+    ::close(timerfd_);
+  }
+
+  if (wakeup_fd_ >= 0) {
+    ::close(wakeup_fd_);
+  }
+
+  if (t_loop_in_this_thread == this) {
+    t_loop_in_this_thread = nullptr;
+  }
 }
 
 void EventLoop::Loop() {
+  if (!error_.Ok()) {
+    LOG_ERROR("EventLoop not initialized, skip Loop()");
+    return;
+  }
+
   {
     std::unique_lock<std::mutex> lock(mutex_);
     looping_ = true;
@@ -149,6 +217,17 @@ void EventLoop::Quit() {
   if (!IsInLoopThread()) {
     Wakeup();
   }
+}
+
+bool EventLoop::Poster::Post(Functor cb) {
+  std::lock_guard<std::mutex> lock(mutex_);
+
+  if (!alive_ || loop_ == nullptr) {
+    return false;
+  }
+
+  loop_->QueueInLoop(std::move(cb));
+  return true;
 }
 
 void EventLoop::AssertInLoopThread() {
@@ -286,8 +365,9 @@ void EventLoop::Cancel(TimerId id) {
 EventLoop::TimerId EventLoop::RunDailyAt(int hour, int min, int sec,
                                          Functor cb) {
   AssertInLoopThread();
-  auto next_delay = [hour, min, sec]() {
-    return detail::NextDailyDelayUs(hour, min, sec, ::time(nullptr));
+  auto clock = wall_clock_;
+  auto next_delay = [clock, hour, min, sec]() {
+    return clock->NextDailyDelayUs(hour, min, sec);
   };
   return time_wheel_.Schedule(next_delay(), std::move(cb), next_delay);
 }
@@ -295,8 +375,9 @@ EventLoop::TimerId EventLoop::RunDailyAt(int hour, int min, int sec,
 EventLoop::TimerId EventLoop::RunWeeklyAt(int day_mask, int hour, int min,
                                           int sec, Functor cb) {
   AssertInLoopThread();
-  auto next_delay = [day_mask, hour, min, sec]() {
-    return detail::NextWeeklyDelayUs(day_mask, hour, min, sec, ::time(nullptr));
+  auto clock = wall_clock_;
+  auto next_delay = [clock, day_mask, hour, min, sec]() {
+    return clock->NextWeeklyDelayUs(day_mask, hour, min, sec);
   };
   return time_wheel_.Schedule(next_delay(), std::move(cb), next_delay);
 }
@@ -304,8 +385,9 @@ EventLoop::TimerId EventLoop::RunWeeklyAt(int day_mask, int hour, int min,
 EventLoop::TimerId EventLoop::RunMonthlyAt(int day, int hour, int min, int sec,
                                            Functor cb) {
   AssertInLoopThread();
-  auto next_delay = [day, hour, min, sec]() {
-    return detail::NextMonthlyDelayUs(day, hour, min, sec, ::time(nullptr));
+  auto clock = wall_clock_;
+  auto next_delay = [clock, day, hour, min, sec]() {
+    return clock->NextMonthlyDelayUs(day, hour, min, sec);
   };
   return time_wheel_.Schedule(next_delay(), std::move(cb), next_delay);
 }
@@ -313,9 +395,9 @@ EventLoop::TimerId EventLoop::RunMonthlyAt(int day, int hour, int min, int sec,
 EventLoop::TimerId EventLoop::RunYearlyAt(int month, int day, int hour, int min,
                                           int sec, Functor cb) {
   AssertInLoopThread();
-  auto next_delay = [month, day, hour, min, sec]() {
-    return detail::NextYearlyDelayUs(month, day, hour, min, sec,
-                                     ::time(nullptr));
+  auto clock = wall_clock_;
+  auto next_delay = [clock, month, day, hour, min, sec]() {
+    return clock->NextYearlyDelayUs(month, day, hour, min, sec);
   };
   return time_wheel_.Schedule(next_delay(), std::move(cb), next_delay);
 }

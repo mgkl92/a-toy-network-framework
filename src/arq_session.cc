@@ -25,7 +25,7 @@ constexpr int kMaxRtoMs = 2000;
 constexpr size_t kMaxMessageBytes = 8 * 1024 * 1024;
 constexpr size_t kMaxFragments =
     (kMaxMessageBytes + kMaxPayload - 1) / kMaxPayload;
-constexpr size_t kMaxPendingMessages = 64;
+constexpr size_t kMaxQueuedPackets = 8192;
 constexpr uint8_t kFlagData = 0x01;
 constexpr uint8_t kFlagAck = 0x02;
 
@@ -95,18 +95,20 @@ const AnyAddress& ArqSession::LocalAddress() const {
   return endpoint_->LocalAddress();
 }
 
-void ArqSession::Send(const std::string& message) {
+bool ArqSession::Send(const std::string& message) {
   loop_->AssertInLoopThread();
 
   if (!peer_set_) {
     LOG_ERROR("ArqSession[%s]: send before peer is known", name_.c_str());
-    return;
+    ++stats_.messages_dropped;
+    return false;
   }
 
   if (message.size() > kMaxMessageBytes) {
     LOG_ERROR("ArqSession[%s]: message too large (%zu bytes)", name_.c_str(),
               message.size());
-    return;
+    ++stats_.messages_dropped;
+    return false;
   }
 
   const size_t frag_count =
@@ -115,7 +117,15 @@ void ArqSession::Send(const std::string& message) {
   if (frag_count > kMaxFragments) {
     LOG_ERROR("ArqSession[%s]: too many fragments (%zu)", name_.c_str(),
               frag_count);
-    return;
+    ++stats_.messages_dropped;
+    return false;
+  }
+
+  if (send_queue_.size() + in_flight_.size() + frag_count > kMaxQueuedPackets) {
+    LOG_ERROR("ArqSession[%s]: send queue full (%zu packets)", name_.c_str(),
+              kMaxQueuedPackets);
+    ++stats_.messages_dropped;
+    return false;
   }
 
   const uint32_t msg_id = next_msg_id_++;
@@ -133,6 +143,7 @@ void ArqSession::Send(const std::string& message) {
   ++stats_.messages_sent;
   PumpSend();
   EnsureRto();
+  return true;
 }
 
 void ArqSession::HandleDatagram(const AnyAddress& from, const char* data,
@@ -278,7 +289,17 @@ void ArqSession::ProcessData(const Packet& packet) {
 }
 
 void ArqSession::DeliverFragment(const Packet& packet) {
+  if (packet.frag_count > kMaxFragments) {
+    ++stats_.invalid_fragments;
+    return;
+  }
+
   if (packet.frag_count <= 1) {
+    if (reassembly_active_) {
+      ++stats_.invalid_fragments;
+      return;
+    }
+
     ++stats_.messages_received;
 
     if (message_callback_) {
@@ -288,50 +309,38 @@ void ArqSession::DeliverFragment(const Packet& packet) {
     return;
   }
 
-  if (packet.frag_count > kMaxFragments) {
-    return;
-  }
-
-  auto existing = reassembly_.find(packet.msg_id);
-
-  if (existing == reassembly_.end()) {
-    // 上限防止伪造 msgId 的多条半成品消息无限占内存
-    if (reassembly_.size() >= kMaxPendingMessages) {
+  if (!reassembly_active_) {
+    if (packet.frag_index != 0) {
+      ++stats_.invalid_fragments;
       return;
     }
 
-    existing = reassembly_.emplace(packet.msg_id, Reassembly{}).first;
-  }
-
-  Reassembly& state = existing->second;
-
-  if (state.fragments.empty()) {
-    state.frag_count = packet.frag_count;
-    state.fragments.resize(packet.frag_count);
-    state.received.assign(packet.frag_count, 0);
-  }
-
-  if (state.frag_count != packet.frag_count ||
-      packet.frag_index >= state.frag_count) {
+    reassembly_active_ = true;
+    reassembly_.msg_id = packet.msg_id;
+    reassembly_.frag_count = packet.frag_count;
+    reassembly_.fragments.clear();
+    reassembly_.fragments.reserve(packet.frag_count);
+  } else if (reassembly_.msg_id != packet.msg_id ||
+             reassembly_.frag_count != packet.frag_count ||
+             packet.frag_index != reassembly_.fragments.size()) {
+    // 发送端必须按消息顺序连续发送分片；交错/乱序分片属于协议违规
+    ++stats_.invalid_fragments;
     return;
   }
 
-  if (state.received[packet.frag_index]) {
-    return;
-  }
+  reassembly_.fragments.push_back(packet.payload);
 
-  state.received[packet.frag_index] = 1;
-  state.fragments[packet.frag_index] = packet.payload;
-  ++state.received_count;
-
-  if (state.received_count == state.frag_count) {
+  if (reassembly_.fragments.size() == reassembly_.frag_count) {
     std::string message;
 
-    for (const std::string& fragment : state.fragments) {
+    for (const std::string& fragment : reassembly_.fragments) {
       message += fragment;
     }
 
-    reassembly_.erase(packet.msg_id);
+    reassembly_active_ = false;
+    reassembly_.msg_id = 0;
+    reassembly_.frag_count = 0;
+    reassembly_.fragments.clear();
     ++stats_.messages_received;
 
     if (message_callback_) {

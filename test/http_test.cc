@@ -9,6 +9,7 @@
 #include "event_loop.h"
 #include "http_codec.h"
 #include "http_request.h"
+#include "http_request_parser.h"
 #include "http_response.h"
 #include "http_server.h"
 #include "tcp_client.h"
@@ -37,6 +38,11 @@ size_t Occurrences(const std::string& haystack, const std::string& needle) {
 
 }  // namespace
 
+template <typename Callback>
+bool DecodeOk(HttpCodec& codec, Buffer& buf, Callback cb) {
+  return codec.Decode(buf, Timestamp::Now(), cb) == CodecStatus::kOk;
+}
+
 TEST_CASE("HttpRequest parses request line, headers, body and keep-alive") {
   HttpRequest request;
   REQUIRE(
@@ -63,6 +69,18 @@ TEST_CASE("HttpRequest parses request line, headers, body and keep-alive") {
   CHECK(http10_keep_alive.KeepAlive());
 }
 
+TEST_CASE("HttpRequest handles duplicate Content-Length consistently") {
+  HttpRequest request;
+  REQUIRE(
+      request.Parse("POST / HTTP/1.1\r\nContent-Length: 3\r\nContent-Length: 3"
+                    "\r\n\r\nabc"));
+  CHECK(request.Body() == "abc");
+
+  HttpRequest conflicting;
+  CHECK_FALSE(conflicting.Parse(
+      "POST / HTTP/1.1\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\nabc"));
+}
+
 TEST_CASE("HttpRequest rejects malformed requests") {
   HttpRequest request;
   CHECK_FALSE(request.Parse("GET / HTTP/1.1\r\nHost example\r\n\r\n"));
@@ -83,16 +101,16 @@ TEST_CASE("HttpCodec decodes split, pipelined and body-bearing requests") {
 
   buffer.Append(first.data(), first.size());
   buffer.Append(second.data(), 5);
-  CHECK(codec.Decode(
-      buffer, Timestamp::Now(),
-      [&](const CodecMessage& msg, Timestamp) { got.push_back(msg.payload); }));
+  CHECK(DecodeOk(codec, buffer, [&](const CodecMessage& msg, Timestamp) {
+    got.push_back(msg.payload);
+  }));
   REQUIRE(got.size() == 1);
   CHECK(got[0] == first);
 
   buffer.Append(second.data() + 5, second.size() - 5);
-  CHECK(codec.Decode(
-      buffer, Timestamp::Now(),
-      [&](const CodecMessage& msg, Timestamp) { got.push_back(msg.payload); }));
+  CHECK(DecodeOk(codec, buffer, [&](const CodecMessage& msg, Timestamp) {
+    got.push_back(msg.payload);
+  }));
   REQUIRE(got.size() == 2);
   CHECK(got[1] == second);
   CHECK(buffer.ReadableBytes() == 0);
@@ -102,9 +120,9 @@ TEST_CASE("HttpCodec decodes split, pipelined and body-bearing requests") {
   const std::string all = first + second;
   pipelined.Append(all.data(), all.size());
   got.clear();
-  CHECK(codec.Decode(
-      pipelined, Timestamp::Now(),
-      [&](const CodecMessage& msg, Timestamp) { got.push_back(msg.payload); }));
+  CHECK(DecodeOk(codec, pipelined, [&](const CodecMessage& msg, Timestamp) {
+    got.push_back(msg.payload);
+  }));
   REQUIRE(got.size() == 2);
   CHECK(got[0] == first);
   CHECK(got[1] == second);
@@ -117,22 +135,57 @@ TEST_CASE(
   const std::string chunked_request =
       "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n";
   chunked.Append(chunked_request.data(), chunked_request.size());
-  CHECK_FALSE(codec.Decode(chunked, Timestamp::Now(),
-                           [](const CodecMessage&, Timestamp) {}));
+  CHECK(codec.Decode(chunked, Timestamp::Now(),
+                     [](const CodecMessage&, Timestamp) {}) ==
+        CodecStatus::kUnsupported);
 
   Buffer oversized;
   const std::string huge = "POST / HTTP/1.1\r\nContent-Length: " +
                            std::to_string(HttpCodec::kMaxBodyBytes + 1) +
                            "\r\n\r\n";
   oversized.Append(huge.data(), huge.size());
-  CHECK_FALSE(codec.Decode(oversized, Timestamp::Now(),
-                           [](const CodecMessage&, Timestamp) {}));
+  CHECK(codec.Decode(oversized, Timestamp::Now(),
+                     [](const CodecMessage&, Timestamp) {}) ==
+        CodecStatus::kMessageTooLarge);
 }
 
 TEST_CASE("HttpCodec encode returns the wire bytes unchanged") {
   HttpCodec codec;
   const std::string wire = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
-  CHECK(codec.Encode(CodecMessage{0, wire}) == wire);
+  auto encoded = codec.Encode(CodecMessage{0, wire});
+  REQUIRE(encoded.has_value());
+  CHECK(*encoded == wire);
+}
+
+TEST_CASE("HttpRequestParser reports typed framing states") {
+  HttpRequestParser parser;
+  Buffer buffer;
+  const std::string request =
+      "POST /p HTTP/1.1\r\nHost: test\r\nContent-Length: 3\r\n\r\nabc";
+
+  HttpRequest parsed;
+  CHECK(parser.Parse(buffer, &parsed) == HttpRequestParser::Status::kNeedMore);
+  buffer.Append(request.data(), 6);
+  CHECK(parser.Parse(buffer, &parsed) == HttpRequestParser::Status::kNeedMore);
+  buffer.Append(request.data() + 6, request.size() - 6);
+  REQUIRE(parser.Parse(buffer, &parsed) == HttpRequestParser::Status::kOk);
+  CHECK(parsed.Method() == "POST");
+  CHECK(parsed.Body() == "abc");
+
+  Buffer unsupported;
+  const std::string chunked =
+      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n";
+  unsupported.Append(chunked.data(), chunked.size());
+  CHECK(parser.Parse(unsupported, &parsed) ==
+        HttpRequestParser::Status::kUnsupported);
+
+  Buffer oversized;
+  const std::string huge =
+      "POST / HTTP/1.1\r\nContent-Length: " +
+      std::to_string(HttpRequestParser::kMaxBodyBytes + 1) + "\r\n\r\n";
+  oversized.Append(huge.data(), huge.size());
+  CHECK(parser.Parse(oversized, &parsed) ==
+        HttpRequestParser::Status::kBodyTooLarge);
 }
 
 TEST_CASE(
@@ -178,6 +231,7 @@ TEST_CASE(
   CHECK(handled == 2);
   CHECK(down);
   CHECK(Occurrences(received, "HTTP/1.1 200") == 2);
+  CHECK(server.GetStats().requests == 2);
   CHECK(received.find("/a") != std::string::npos);
   CHECK(received.find("/b") != std::string::npos);
   CHECK(received.find("/a") < received.find("/b"));
@@ -223,5 +277,7 @@ TEST_CASE("HttpServer closes idle keep-alive connections") {
   CHECK(up);
   CHECK(down);
   CHECK(received.find("HTTP/1.1 200") != std::string::npos);
+  CHECK(server.GetStats().requests == 1);
+  CHECK(server.GetStats().idle_closes == 1);
 }
 }  // namespace mgkl

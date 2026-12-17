@@ -1,7 +1,7 @@
+#include "wall_clock.h"
+
 #include <ctime>
 #include <functional>
-
-#include "time_wheel.h"
 
 namespace mgkl {
 namespace detail {
@@ -126,4 +126,30 @@ int64_t NextYearlyDelayUs(int month, int day, int hour, int min, int sec,
 }
 
 }  // namespace detail
+
+time_t SystemWallClock::NowSeconds() const { return ::time(nullptr); }
+
+int64_t SystemWallClock::NextDailyDelayUs(int hour, int min, int sec) const {
+  return detail::NextDailyDelayUs(hour, min, sec, NowSeconds());
+}
+
+int64_t SystemWallClock::NextWeeklyDelayUs(int day_mask, int hour, int min,
+                                           int sec) const {
+  return detail::NextWeeklyDelayUs(day_mask, hour, min, sec, NowSeconds());
+}
+
+int64_t SystemWallClock::NextMonthlyDelayUs(int day, int hour, int min,
+                                            int sec) const {
+  return detail::NextMonthlyDelayUs(day, hour, min, sec, NowSeconds());
+}
+
+int64_t SystemWallClock::NextYearlyDelayUs(int month, int day, int hour,
+                                           int min, int sec) const {
+  return detail::NextYearlyDelayUs(month, day, hour, min, sec, NowSeconds());
+}
+
+std::shared_ptr<WallClock> MakeSystemWallClock() {
+  return std::make_shared<SystemWallClock>();
+}
+
 }  // namespace mgkl

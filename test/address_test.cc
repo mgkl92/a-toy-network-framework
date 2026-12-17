@@ -10,6 +10,7 @@ TEST_CASE("AnyAddress IPv4 construction and formatting") {
   AnyAddress addr(8080, "192.168.1.10");
 
   CHECK(addr.IsIPv4());
+  CHECK(addr.IsValid());
   CHECK(addr.ToIp() == "192.168.1.10");
   CHECK(addr.ToIpPort() == "192.168.1.10:8080");
   CHECK(addr.ToPort() == 8080);
@@ -30,6 +31,7 @@ TEST_CASE("AnyAddress invalid ip falls back to loopback v4") {
   AnyAddress addr(80, "not-an-ip");
 
   CHECK(addr.IsIPv4());
+  CHECK_FALSE(addr.IsValid());
   CHECK(addr.ToIp() == "127.0.0.1");
 }
 
@@ -45,6 +47,7 @@ TEST_CASE("AnyAddress default construction is AF_UNSPEC and inert") {
 
   CHECK_FALSE(addr.IsIPv4());
   CHECK_FALSE(addr.IsIPv6());
+  CHECK_FALSE(addr.IsValid());
   CHECK(addr.SockAddrLen() == 0);
   CHECK(addr.ToPort() == 0);
   CHECK(addr.ToIpPort() == "<invalid>");

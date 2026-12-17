@@ -69,19 +69,10 @@ void TcpClient::Disconnect() {
 void TcpClient::NewConnection(int sockfd, const AnyAddress& peer_addr) {
   loop_->AssertInLoopThread();
 
-  sockaddr_storage local;
-  socklen_t len = sizeof(local);
-  ::memset(&local, 0, sizeof(local));
-
-  if (::getsockname(sockfd, (sockaddr*)&local, &len) < 0) {
-    LOG_ERROR("TcpClient: getsockname failed");
-  }
-
   ++connection_count_;
-  AnyAddress local_addr(local);
-  TcpConnectionPtr conn(
-      new TcpConnection(loop_, name_ + "#" + std::to_string(connection_count_),
-                        sockfd, local_addr, peer_addr));
+  TcpConnectionPtr conn = TcpConnection::Create(
+      loop_, name_ + "#" + std::to_string(connection_count_), sockfd,
+      peer_addr);
 
   conn->SetConnectionCallback(connection_callback_);
   conn->SetMessageCallback(message_callback_);

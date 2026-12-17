@@ -32,8 +32,14 @@ class TcpConnection : NonCopyable,
   EventLoop* GetLoop() const { return loop_; }
 
   // 析构保持 public 以兼容 shared_ptr 内部 deleter 的实例化上下文；
-  // 构造已私有化，栈对象 / 裸 new 均不可行，只能由 TcpServer 产生
+  // 构造已私有化，栈对象 / 裸 new 均不可行，只能由 TcpServer/TcpClient 经
+  // Create 产生
   ~TcpConnection();
+
+  // 统一的连接工厂：补齐本地地址并构造 TcpConnection（TcpServer/TcpClient
+  // 共用）
+  static TcpConnectionPtr Create(EventLoop* loop, std::string name, int sockfd,
+                                 const AnyAddress& peer_addr);
 
   const std::string& Name() const { return name_; }
 
@@ -43,7 +49,8 @@ class TcpConnection : NonCopyable,
 
   bool Connected() const { return state_ == kConnected; }
 
-  void Send(const std::string& buf);
+  // 返回是否接受发送（未连接/写失败返回 false；跨线程排队成功返回 true）
+  bool Send(const std::string& buf);
 
   void SendFile(int file_descriptor, off_t offset, size_t count);
 
@@ -97,7 +104,7 @@ class TcpConnection : NonCopyable,
 
   void HandleError();
 
-  void SendInLoop(const void* data, size_t len);
+  bool SendInLoop(const void* data, size_t len);
 
   void ShutdownInLoop();
 

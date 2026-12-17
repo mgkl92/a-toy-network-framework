@@ -8,6 +8,7 @@
 
 #include "any_address.h"
 #include "non_copyable.h"
+#include "status.h"
 #include "timestamp.h"
 
 namespace mgkl {
@@ -29,13 +30,18 @@ class DgramEndpoint : NonCopyable {
 
   virtual ~DgramEndpoint();
 
-  // 开始收包（幂等）
+  // 开始收包（幂等）；构造失败时忽略
   void Start();
 
-  void SendTo(const AnyAddress& peer, const char* data, size_t len);
+  bool Ok() const { return error_.Ok(); }
 
-  void SendTo(const AnyAddress& peer, const std::string& data) {
-    SendTo(peer, data.data(), data.size());
+  const Status& Error() const { return error_; }
+
+  // 返回是否完整写出（不可重试错误/短写返回 false）
+  bool SendTo(const AnyAddress& peer, const char* data, size_t len);
+
+  bool SendTo(const AnyAddress& peer, const std::string& data) {
+    return SendTo(peer, data.data(), data.size());
   }
 
   // bind 后（含 port=0 自动分配）的真实本地地址
@@ -53,6 +59,7 @@ class DgramEndpoint : NonCopyable {
   std::unique_ptr<Channel> channel_;
   MessageCallback message_callback_;
   bool reading_;
+  Status error_;
 };
 
 }  // namespace mgkl

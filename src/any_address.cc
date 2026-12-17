@@ -25,12 +25,14 @@ void AnyAddress::InitIpAndPort(uint16_t port, const char* ip) {
     addr->sin_family = AF_INET;
     addr->sin_port = ::htons(port);
     addr->sin_addr = v4;
+    valid_ = true;
   } else if (::inet_pton(AF_INET6, ip, &v6) == 1) {
     struct sockaddr_in6* addr =
         reinterpret_cast<struct sockaddr_in6*>(&storage_);
     addr->sin6_family = AF_INET6;
     addr->sin6_port = ::htons(port);
     addr->sin6_addr = v6;
+    valid_ = true;
   } else {
     // 非法 IP：显式告警后回退到本地回环（不静默降级，也不直接终止）
     LOG_ERROR("AnyAddress: cannot parse ip '%s', falling back to 127.0.0.1",
@@ -39,6 +41,7 @@ void AnyAddress::InitIpAndPort(uint16_t port, const char* ip) {
     addr->sin_family = AF_INET;
     addr->sin_port = ::htons(port);
     addr->sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
+    valid_ = false;
   }
 }
 

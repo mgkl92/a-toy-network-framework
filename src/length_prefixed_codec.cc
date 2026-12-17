@@ -3,6 +3,8 @@
 #include <arpa/inet.h>
 
 #include <cstring>
+#include <optional>
+#include <utility>
 
 #include "buffer.h"
 
@@ -23,8 +25,8 @@ void Store32(char* p, uint32_t value) {
 
 }  // namespace
 
-bool LengthPrefixedCodec::Decode(Buffer& buf, Timestamp receive_time,
-                                 const MessageCallback& cb) {
+CodecStatus LengthPrefixedCodec::Decode(Buffer& buf, Timestamp receive_time,
+                                        const MessageCallback& cb) {
   while (buf.ReadableBytes() >= kHeaderBytes) {
     const char* p = buf.Peek();
     const uint32_t magic = ::ntohl(Load32(p));
@@ -32,12 +34,16 @@ bool LengthPrefixedCodec::Decode(Buffer& buf, Timestamp receive_time,
     const uint32_t msg_id = ::ntohl(Load32(p + 5));
     const uint32_t length = ::ntohl(Load32(p + 9));
 
-    if (magic != kMagic || version != kVersion || length > kMaxPayloadBytes) {
-      return false;
+    if (magic != kMagic || version != kVersion) {
+      return CodecStatus::kInvalidData;
+    }
+
+    if (length > kMaxPayloadBytes) {
+      return CodecStatus::kMessageTooLarge;
     }
 
     if (buf.ReadableBytes() < kHeaderBytes + length) {
-      return true;  // 半包：等下一次读取
+      return CodecStatus::kOk;  // 半包：等下一次读取
     }
 
     buf.Retrieve(kHeaderBytes);
@@ -48,12 +54,13 @@ bool LengthPrefixedCodec::Decode(Buffer& buf, Timestamp receive_time,
     cb(message, receive_time);
   }
 
-  return true;
+  return CodecStatus::kOk;
 }
 
-std::string LengthPrefixedCodec::Encode(const CodecMessage& message) const {
+std::optional<std::string> LengthPrefixedCodec::Encode(
+    const CodecMessage& message) const {
   if (message.payload.size() > kMaxPayloadBytes) {
-    return std::string();
+    return std::nullopt;
   }
 
   std::string frame(kHeaderBytes, '\0');
@@ -62,7 +69,7 @@ std::string LengthPrefixedCodec::Encode(const CodecMessage& message) const {
   Store32(&frame[5], message.msg_id);
   Store32(&frame[9], static_cast<uint32_t>(message.payload.size()));
   frame.append(message.payload);
-  return frame;
+  return std::optional<std::string>(std::move(frame));
 }
 
 }  // namespace mgkl

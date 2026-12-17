@@ -30,12 +30,18 @@ std::string OpensslError() {
 
 TlsContext::TlsContext() : ctx_(SSL_CTX_new(TLS_server_method())) {
   if (!ctx_) {
-    LOG_FATAL("TlsContext: SSL_CTX_new failed: %s", OpensslError().c_str());
+    error_ = Status::Failure(ErrorCode::kTlsInit, 0);
+    LOG_ERROR("TlsContext: SSL_CTX_new failed: %s", OpensslError().c_str());
+    return;
   }
 
   if (SSL_CTX_set_min_proto_version(ctx_, TLS1_2_VERSION) != 1) {
-    LOG_FATAL("TlsContext: set min TLS version failed: %s",
+    error_ = Status::Failure(ErrorCode::kTlsInit, 0);
+    LOG_ERROR("TlsContext: set min TLS version failed: %s",
               OpensslError().c_str());
+    SSL_CTX_free(ctx_);
+    ctx_ = nullptr;
+    return;
   }
 
   SSL_CTX_set_options(ctx_,
@@ -46,6 +52,10 @@ TlsContext::~TlsContext() { SSL_CTX_free(ctx_); }
 
 bool TlsContext::LoadCertificate(const std::string& cert_file,
                                  const std::string& key_file) {
+  if (!ctx_) {
+    return false;
+  }
+
   ERR_clear_error();
 
   if (SSL_CTX_use_certificate_chain_file(ctx_, cert_file.c_str()) != 1) {
@@ -70,6 +80,10 @@ bool TlsContext::LoadCertificate(const std::string& cert_file,
 }
 
 bool TlsContext::GenerateSelfSigned(const std::string& common_name) {
+  if (!ctx_) {
+    return false;
+  }
+
   ERR_clear_error();
   EVP_PKEY* pkey = EVP_RSA_gen(2048);
 

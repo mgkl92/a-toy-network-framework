@@ -1,36 +1,29 @@
 #ifndef MGKL_INCLUDE_HTTP_TRANSPORT_H_
 #define MGKL_INCLUDE_HTTP_TRANSPORT_H_
 
-#include <memory>
-#include <string>
+#include <functional>
 
 #include "any_address.h"
-#include "callbacks.h"
+#include "http_session.h"
 #include "non_copyable.h"
+#include "status.h"
 
 namespace mgkl {
 
-// HttpServer 的传输抽象：明文 TCP 与 TLS 分别实现。
-// 明文实现直接转发 TcpConnection；TLS 实现在连接之上做 memory-BIO 加解密。
+// HTTP 传输抽象：负责监听、为每个连接创建 HttpSession，并通知上层。
 class HttpTransport : NonCopyable {
  public:
+  using SessionCallback = std::function<void(const HttpSessionPtr&)>;
+
   virtual ~HttpTransport() = default;
 
-  virtual void SetConnectionCallback(const ConnectionCallback& cb) = 0;
-
-  virtual void SetMessageCallback(const MessageCallback& cb) = 0;
+  virtual void SetSessionCallback(const SessionCallback& cb) = 0;
 
   virtual void SetThreadNum(int num_threads) = 0;
 
-  virtual void Start() = 0;
+  virtual Status Start() = 0;
 
   virtual AnyAddress ListenAddress() const = 0;
-
-  virtual void Send(const TcpConnectionPtr& conn, const std::string& data) = 0;
-
-  virtual void Shutdown(const TcpConnectionPtr& conn) = 0;
-
-  virtual void ForceClose(const TcpConnectionPtr& conn) = 0;
 };
 
 }  // namespace mgkl

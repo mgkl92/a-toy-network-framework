@@ -42,6 +42,8 @@ class Connector : NonCopyable, public std::enable_shared_from_this<Connector> {
 
   void Restart();
 
+  bool IsValid() const { return valid_; }
+
   // 可在任意线程调用；loop 必须存活到 Connector 销毁。
   // 看门狗取消与在途 fd 关闭在 loop 线程完成
   void Stop();
@@ -69,6 +71,7 @@ class Connector : NonCopyable, public std::enable_shared_from_this<Connector> {
 
   EventLoop* loop_;
   const std::string name_;
+  bool valid_ = true;
   std::string host_name_;  // 非空表示需要 DNS
   uint16_t host_port_;
   AnyAddress server_addr_;  // host 模式下由解析线程回填

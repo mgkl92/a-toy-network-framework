@@ -156,6 +156,20 @@ TEST_CASE("AsyncLogging daily roll registers wheel timer") {
   loop.Loop();
 }
 
+TEST_CASE("AsyncLogging replaces and disables daily roll timer") {
+  std::string dir = TestDir("daily-replace");
+  EventLoop loop;
+  AsyncLogging logging(dir, "d");
+
+  loop.RunInLoop([&logging, &loop]() {
+    logging.EnableDailyRoll(&loop);
+    logging.EnableDailyRoll(&loop);
+    logging.DisableDailyRoll();
+    loop.Quit();
+  });
+  loop.Loop();
+}
+
 TEST_CASE("Logger threshold drops below-level lines") {
   Logger::Instance().SetSink(
       [](const char* line, int len, bool) { g_captured.assign(line, len); });
@@ -173,4 +187,39 @@ TEST_CASE("Logger threshold drops below-level lines") {
   Logger::SetThreshold(saved);
   Logger::Instance().SetSink(nullptr);
 }
+
+TEST_CASE("AsyncLogging Flush makes previous lines visible") {
+  std::string dir = TestDir("flush");
+  AsyncLogging logging(dir, "f", 1 << 20);
+  logging.Start();
+
+  const std::string line = "flushed-line\n";
+  logging.Append(line.data(), line.size());
+  logging.Flush();
+  logging.Flush(true);
+
+  std::string all;
+  for (const auto& file : ListLogFiles(dir, "f.")) {
+    all += Slurp(file);
+  }
+
+  CHECK(all.find("flushed-line") != std::string::npos);
+  logging.Stop();
+}
+
+TEST_CASE("Logger instances have independent threshold and sink") {
+  std::string captured;
+  Logger logger(kError);
+  logger.SetSink([&captured](const char* line, int len, bool) {
+    captured.assign(line, len);
+  });
+
+  logger.Log("info-line", kInfo);
+  CHECK(captured.empty());
+
+  logger.Log("error-line", kError);
+  CHECK(captured.find("error-line") != std::string::npos);
+  CHECK(captured.find("[ERROR]") != std::string::npos);
+}
+
 }  // namespace mgkl

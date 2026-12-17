@@ -9,13 +9,15 @@
 
 #include "current_thread.h"
 #include "non_copyable.h"
+#include "poller.h"
+#include "status.h"
 #include "time_wheel.h"
 #include "timestamp.h"
+#include "wall_clock.h"
 
 namespace mgkl {
 
 class Channel;
-class Poller;
 
 // 事件循环类 (Reactor)
 // One Poller Per Thread
@@ -24,9 +26,19 @@ class EventLoop : NonCopyable {
  public:
   using Functor = std::function<void()>;
 
+  using PollerFactory = std::function<std::unique_ptr<Poller>(EventLoop*)>;
+
   EventLoop();
 
+  explicit EventLoop(PollerFactory factory);
+
+  EventLoop(PollerFactory factory, std::shared_ptr<WallClock> wall_clock);
+
   ~EventLoop();
+
+  bool Ok() const { return error_.Ok(); }
+
+  const Status& Error() const { return error_; }
 
   // 开始事件循环
   void Loop();
@@ -55,12 +67,23 @@ class EventLoop : NonCopyable {
   // 判断 EventLoop 对象是否在自己线程内
   bool IsInLoopThread() const { return thread_id_ == current_thread::Tid(); }
 
-  // 供脱离 loop 生命周期不可控的线程（如 DNS 解析线程）在 QueueInLoop 前检查；
-  // 旗标由 shared_ptr 保活，读它永远安全，但不消除"检查后销毁"的固有竞态窗口，
-  // 使用方必须同时保证对象图（Connector 等）先于 loop 停止被停止
-  const std::shared_ptr<std::atomic_bool>& AliveFlag() const {
-    return alive_flag_;
-  }
+  // 跨线程安全投递句柄：Post 在 loop 已销毁后返回 false，不触碰已释放的 loop。
+  // 脱离 loop 生命周期的线程（如 DNS 解析）应持有该 shared_ptr 而不是裸 loop。
+  class Poster : NonCopyable {
+   public:
+    bool Post(Functor cb);
+
+   private:
+    friend class EventLoop;
+
+    explicit Poster(EventLoop* loop) : loop_(loop) {}
+
+    std::mutex mutex_;
+    EventLoop* loop_;
+    bool alive_ = true;
+  };
+
+  std::shared_ptr<Poster> GetPoster() const { return poster_; }
 
   // 断言调用发生在 loop 所在线程（跨线程状态篡改的第一道防线）
   // 约定：线程亲和性违规用本函数（LOG_FATAL，release 下仍生效）；
@@ -129,8 +152,9 @@ class EventLoop : NonCopyable {
   // 保护对 pendingFunctor_ 的访问
   std::mutex mutex_;
 
-  std::shared_ptr<std::atomic_bool> alive_flag_{
-      std::make_shared<std::atomic_bool>(true)};
+  std::shared_ptr<Poster> poster_;
+  std::shared_ptr<WallClock> wall_clock_;
+  Status error_;
 
   // 层级时间轮 + 周期 timerfd 驱动
   TimeWheel time_wheel_;

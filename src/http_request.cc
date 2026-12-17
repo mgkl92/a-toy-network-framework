@@ -26,6 +26,22 @@ std::string Trim(const std::string& value) {
   return value.substr(begin, end - begin + 1);
 }
 
+bool ParseContentLengthValue(const std::string& value, size_t& content_length) {
+  if (value.empty()) {
+    return false;
+  }
+
+  char* end = nullptr;
+  const unsigned long long parsed = std::strtoull(value.c_str(), &end, 10);
+
+  if (end == value.c_str() || *end != '\0') {
+    return false;
+  }
+
+  content_length = static_cast<size_t>(parsed);
+  return true;
+}
+
 }  // namespace
 
 bool HttpRequest::Parse(const std::string& raw) {
@@ -95,6 +111,19 @@ bool HttpRequest::Parse(const std::string& raw) {
       return false;
     }
 
+    const auto existing = headers_.find(name);
+
+    if (existing != headers_.end() && name == "content-length") {
+      size_t old_length = 0;
+      size_t new_length = 0;
+
+      if (!ParseContentLengthValue(existing->second, old_length) ||
+          !ParseContentLengthValue(value, new_length) ||
+          old_length != new_length) {
+        return false;
+      }
+    }
+
     headers_[name] = value;
   }
 
@@ -108,17 +137,7 @@ bool HttpRequest::Parse(const std::string& raw) {
   const auto content_length_it = headers_.find("content-length");
 
   if (content_length_it != headers_.end()) {
-    const std::string& value = content_length_it->second;
-
-    if (value.empty()) {
-      return false;
-    }
-
-    char* end = nullptr;
-    content_length =
-        static_cast<size_t>(std::strtoull(value.c_str(), &end, 10));
-
-    if (end == value.c_str() || *end != '\0') {
+    if (!ParseContentLengthValue(content_length_it->second, content_length)) {
       return false;
     }
   }

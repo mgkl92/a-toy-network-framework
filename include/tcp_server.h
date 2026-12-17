@@ -14,6 +14,7 @@
 #include "event_loop.h"
 #include "event_loop_thread_pool.h"
 #include "non_copyable.h"
+#include "status.h"
 #include "tcp_connection.h"
 
 namespace mgkl {
@@ -51,7 +52,7 @@ class TcpServer {
   // 真实监听地址（port=0 时含内核分配端口；start() 后有效）
   AnyAddress ListenAddress() const;
 
-  void Start();
+  Status Start();
 
  private:
   void NewConnection(int sockfd, const AnyAddress& peer_addr);

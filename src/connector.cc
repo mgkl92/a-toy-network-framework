@@ -61,8 +61,10 @@ Connector::Connector(EventLoop* loop, const std::string& host_and_port,
   uint16_t port = 0;
 
   if (!SplitHostPort(host_and_port, host, port)) {
-    LOG_FATAL("Connector: cannot parse server address '%s'\n",
+    LOG_ERROR("Connector: cannot parse server address '%s'",
               host_and_port.c_str());
+    valid_ = false;
+    return;
   }
 
   // 数字字面量（v4/v6）直接可用；否则交给解析线程
@@ -85,12 +87,23 @@ Connector::~Connector() {
 }
 
 void Connector::Start() {
+  if (!valid_) {
+    LOG_ERROR("Connector[%s]: start ignored, invalid server address",
+              name_.c_str());
+    return;
+  }
+
   active_ = true;
   loop_->RunInLoop(std::bind(&Connector::StartInLoop, shared_from_this()));
 }
 
 void Connector::Restart() {
   loop_->AssertInLoopThread();
+
+  if (!valid_) {
+    return;
+  }
+
   CancelConnectTimeout();
   ++resolve_generation_;  // 作废旧解析回调
   CloseConnectingChannel();
@@ -142,10 +155,10 @@ void Connector::StartResolveThread() {
   std::string host = host_name_;
   uint16_t port = host_port_;
   const uint64_t generation = ++resolve_generation_;
-  auto self = shared_from_this();
-  auto loop_alive = loop_->AliveFlag();
+  std::weak_ptr<Connector> weak_self = shared_from_this();
+  std::shared_ptr<EventLoop::Poster> poster = loop_->GetPoster();
 
-  std::thread([this, self, host, port, loop_alive, generation]() {
+  std::thread([weak_self, poster, host, port, generation]() {
     struct addrinfo hints{};
     struct addrinfo* res = nullptr;
 
@@ -172,16 +185,13 @@ void Connector::StartResolveThread() {
       ::freeaddrinfo(res);
     }
 
-    // DNS 线程可能在 loop 销毁后才完成：alive 旗标兜底
-    if (!*loop_alive) {
+    auto self = weak_self.lock();
+
+    if (!self) {
       return;
     }
 
-    loop_->QueueInLoop([self, resolved, ok, host, loop_alive, generation]() {
-      if (!*loop_alive) {
-        return;
-      }
-
+    poster->Post([self, resolved, ok, host, generation]() {
       // stop/restart 已让这次解析过期
       if (generation != self->resolve_generation_) {
         return;
@@ -218,7 +228,11 @@ void Connector::Connecting() {
                SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_TCP);
 
   if (sockfd < 0) {
-    LOG_FATAL("Connector: socket create failed errno:%d\n", errno);
+    LOG_ERROR("Connector[%s]: socket create failed errno:%d", name_.c_str(),
+              errno);
+    state_ = kDisconnected;
+    Retry();
+    return;
   }
 
   // 覆盖旧 channel：失败路径为保证回调栈安全会保留已关闭 fd 的 Channel 对象

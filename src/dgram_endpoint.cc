@@ -23,19 +23,18 @@ DgramEndpoint::DgramEndpoint(EventLoop* loop, const AnyAddress& bind_addr,
                  IPPROTO_UDP);
 
   if (fd_ < 0) {
-    LOG_FATAL("DgramEndpoint[%s]: socket failed errno:%d", name_.c_str(),
-              errno);
+    error_ = Status::Failure(ErrorCode::kSocketCreate, errno);
+    return;
   }
 
   int on = 1;
   ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
 
   if (::bind(fd_, bind_addr.GetSockAddr(), bind_addr.SockAddrLen()) < 0) {
-    int saved_errno = errno;
+    error_ = Status::Failure(ErrorCode::kBind, errno);
     ::close(fd_);
     fd_ = -1;
-    LOG_FATAL("DgramEndpoint[%s]: bind %s failed errno:%d", name_.c_str(),
-              bind_addr.ToIpPort().c_str(), saved_errno);
+    return;
   }
 
   // port=0 时回读内核分配的端口
@@ -72,6 +71,10 @@ DgramEndpoint::~DgramEndpoint() {
 void DgramEndpoint::Start() {
   loop_->AssertInLoopThread();
 
+  if (!channel_) {
+    return;
+  }
+
   if (!reading_) {
     reading_ = true;
     channel_->EnableReading();
@@ -83,11 +86,15 @@ void DgramEndpoint::SetMessageCallback(const MessageCallback& cb) {
   message_callback_ = cb;
 }
 
-void DgramEndpoint::SendTo(const AnyAddress& peer, const char* data,
+bool DgramEndpoint::SendTo(const AnyAddress& peer, const char* data,
                            size_t len) {
   loop_->AssertInLoopThread();
 
-  ssize_t n =
+  if (fd_ < 0) {
+    return false;
+  }
+
+  const ssize_t n =
       ::sendto(fd_, data, len, 0, peer.GetSockAddr(), peer.SockAddrLen());
 
   if (n < 0) {
@@ -95,10 +102,16 @@ void DgramEndpoint::SendTo(const AnyAddress& peer, const char* data,
       LOG_ERROR("DgramEndpoint[%s]: SendTo %s failed errno:%d", name_.c_str(),
                 peer.ToIpPort().c_str(), errno);
     }
-  } else if (static_cast<size_t>(n) != len) {
+    return false;
+  }
+
+  if (static_cast<size_t>(n) != len) {
     LOG_ERROR("DgramEndpoint[%s]: SendTo %s short write %zd/%zu", name_.c_str(),
               peer.ToIpPort().c_str(), n, len);
+    return false;
   }
+
+  return true;
 }
 
 void DgramEndpoint::HandleRead(Timestamp receive_time) {

@@ -28,6 +28,17 @@ TEST_CASE("TimeWheel fires in expiration order") {
   CHECK(wheel.PendingTimers() == 0);
 }
 
+TEST_CASE("TimeWheel rounds positive delays up to the next tick") {
+  TimeWheel wheel;
+  int hits = 0;
+
+  wheel.Schedule(150000, [&hits]() { ++hits; });
+  wheel.AdvanceOneTick();
+  CHECK(hits == 0);
+  wheel.AdvanceOneTick();
+  CHECK(hits == 1);
+}
+
 TEST_CASE("TimeWheel cancel prevents firing") {
   TimeWheel wheel;
   int hits = 0;
@@ -276,4 +287,46 @@ TEST_CASE("Wall clock yearly Feb 29 waits for leap year") {
   CHECK(landed.tm_mon == 1);
   CHECK(landed.tm_mday == 29);
 }
+
+namespace {
+
+class FakeWallClock : public WallClock {
+ public:
+  time_t NowSeconds() const override { return 1000; }
+
+  int64_t NextDailyDelayUs(int, int, int) const override {
+    return TimeWheel::kTickUs;
+  }
+
+  int64_t NextWeeklyDelayUs(int, int, int, int) const override {
+    return TimeWheel::kTickUs;
+  }
+
+  int64_t NextMonthlyDelayUs(int, int, int, int) const override {
+    return TimeWheel::kTickUs;
+  }
+
+  int64_t NextYearlyDelayUs(int, int, int, int, int) const override {
+    return TimeWheel::kTickUs;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("EventLoop uses injected WallClock for wall schedules") {
+  auto clock = std::make_shared<FakeWallClock>();
+  EventLoop loop(
+      [](EventLoop* owner) { return Poller::NewDefaultPoller(owner); }, clock);
+  int hits = 0;
+
+  loop.RunDailyAt(0, 0, 0, [&]() {
+    ++hits;
+    loop.Quit();
+  });
+  loop.RunAfter(2.0, [&loop]() { loop.Quit(); });
+  loop.Loop();
+
+  CHECK(hits == 1);
+}
+
 }  // namespace mgkl

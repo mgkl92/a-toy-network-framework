@@ -9,18 +9,17 @@
 
 namespace mgkl {
 
-std::atomic<int> Logger::threshold_{kInfo};
+Logger::Logger(int threshold) : threshold_(threshold) {}
 
-// 单例模式
-// C++ 11 后保证静态成员变量的定义是线程安全的
+// 默认进程 logger（供 LOG_* 宏使用）；新代码/测试可构造独立 Logger 注入
 Logger& Logger::Instance() {
   static Logger logger;
   return logger;
 }
 
-void Logger::SetThreshold(int level) { threshold_ = level; }
+void Logger::SetThreshold(int level) { Instance().SetLevel(level); }
 
-int Logger::Threshold() { return threshold_; }
+int Logger::Threshold() { return Instance().Level(); }
 
 void Logger::SetSink(Sink sink) {
   std::lock_guard<std::mutex> lock(sink_mutex_);
@@ -36,7 +35,7 @@ void Logger::DefaultSink(const char* line, int len, bool immediate) {
 }
 
 void Logger::Log(std::string msg, int level) {
-  if (level < threshold_) {
+  if (level < threshold_.load()) {
     return;
   }
 

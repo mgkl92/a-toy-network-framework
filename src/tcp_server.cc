@@ -63,16 +63,29 @@ void TcpServer::SetThreadNum(int num_threads) {
 
 AnyAddress TcpServer::ListenAddress() const { return acceptor_->Address(); }
 
-void TcpServer::Start() {
+Status TcpServer::Start() {
   if (started_.fetch_add(1) == 0) {
+    if (!acceptor_->Ok()) {
+      started_.store(0);
+      return acceptor_->Error();
+    }
+
+    const Status status = acceptor_->Listen();
+
+    if (!status.Ok()) {
+      started_.store(0);
+      return status;
+    }
+
     // MSG_NOSIGNAL covers send()/writev() paths, but sendfile(2) has no
     // MSG flag, so ignore SIGPIPE once as defense in depth
     static std::once_flag sigpipe_once;
     std::call_once(sigpipe_once, []() { ::signal(SIGPIPE, SIG_IGN); });
 
     thread_pool_->Start(thread_init_callback_);
-    loop_->RunInLoop(std::bind(&Acceptor::Listen, acceptor_.get()));
   }
+
+  return Status::Success();
 }
 
 void TcpServer::NewConnection(int sockfd, const AnyAddress& peer_addr) {
@@ -88,16 +101,8 @@ void TcpServer::NewConnection(int sockfd, const AnyAddress& peer_addr) {
   LOG_INFO("TcpServer::newConnection [%s] - new connection [%s] from %s\n",
            name_.c_str(), conn_name.c_str(), peer_addr.ToIpPort().c_str());
 
-  sockaddr_storage local;
-  ::memset(&local, 0, sizeof(local));
-  socklen_t addrlen = sizeof(local);
-  if (::getsockname(sockfd, (sockaddr*)&local, &addrlen) < 0) {
-    LOG_ERROR("sockets::getLocalAddr");
-  }
-
-  AnyAddress local_addr(local);
-  TcpConnectionPtr conn(
-      new TcpConnection(io_loop, conn_name, sockfd, local_addr, peer_addr));
+  TcpConnectionPtr conn =
+      TcpConnection::Create(io_loop, conn_name, sockfd, peer_addr);
 
   connections_[conn_name] = conn;
 
