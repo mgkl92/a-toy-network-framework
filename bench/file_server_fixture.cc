@@ -10,10 +10,10 @@
 #include <cstring>
 #include <string>
 
-#include "buffer.h"
-#include "logger.h"
-#include "signal_source.h"
-#include "tcp_server.h"
+#include "mgkl/base/buffer.h"
+#include "mgkl/log/logger.h"
+#include "mgkl/net/tcp_server.h"
+#include "mgkl/reactor/signal_source.h"
 
 using mgkl::AnyAddress;
 using mgkl::Buffer;

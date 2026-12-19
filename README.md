@@ -9,13 +9,18 @@ decisions and milestone plan.
 
 ## Layout
 
-- `include/` — public headers, all inside `namespace mgkl` (flat layout on purpose)
-- `src/` — implementation (`libmgkl_core.so`, CMake alias `mgkl::core`)
+- `include/mgkl/` — public headers, all inside `namespace mgkl`, grouped by
+  module: `base/`, `reactor/`, `net/`, `codec/`, `http/`, `log/`; include as
+  `#include "mgkl/<module>/<header>.h"`
+- `src/` — implementation mirroring the same six module directories
+  (`libmgkl_core.so`, CMake alias `mgkl::core`)
 - `example/` — game demo (framed echo/heartbeat/broadcast) and HTTP/1.1 demo
 - `test/` — doctest unit suite (wired into ctest)
 - `bench/` — TCP echo benchmark, sendfile fixture, ARQ-vs-KCP UDP benchmark,
   wrk reports, reproducible sanitizer stress script
-- `tls/` — `mgkl_tls` (OpenSSL server-side TLS wrapper), keeps `mgkl_core` OpenSSL-free
+- `tls/` — `mgkl_tls` (OpenSSL server-side TLS wrapper; public headers in
+  `tls/include/mgkl/tls/`, internal session in `tls/src/`), keeps `mgkl_core`
+  OpenSSL-free
 
 ## Build
 

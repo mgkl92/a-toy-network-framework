@@ -6,8 +6,8 @@
 
 #include "doctest.h"
 
-#include "event_loop.h"
-#include "time_wheel.h"
+#include "mgkl/reactor/event_loop.h"
+#include "mgkl/reactor/time_wheel.h"
 
 namespace mgkl {
 

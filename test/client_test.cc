@@ -9,11 +9,11 @@
 
 #include "doctest.h"
 
-#include "any_address.h"
-#include "event_loop_thread.h"
-#include "tcp_client.h"
-#include "tcp_connection.h"
-#include "tcp_server.h"
+#include "mgkl/base/any_address.h"
+#include "mgkl/net/tcp_client.h"
+#include "mgkl/net/tcp_connection.h"
+#include "mgkl/net/tcp_server.h"
+#include "mgkl/reactor/event_loop_thread.h"
 
 namespace mgkl {
 

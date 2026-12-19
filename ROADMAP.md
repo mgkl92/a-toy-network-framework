@@ -8,8 +8,10 @@ use for small services/games, and a resume-grade demo of kernel + protocol work.
 
 - **Platform**: Linux only (epoll, signalfd, eventfd). No portability layer.
 - **Language**: C++17 (C++20 only if the optional coroutine stretch goal is ever picked up).
-- **Identity**: everything moves into namespace `mgkl`; headers stay flat in `include/`;
-  consumers use `add_subdirectory` / FetchContent — no install/export rules.
+- **Identity**: everything moves into namespace `mgkl`; public headers are grouped by
+  module under `include/mgkl/{base,reactor,net,codec,http,log}/` (TLS headers in
+  `tls/include/mgkl/tls/`); consumers use `add_subdirectory` / FetchContent — no
+  install/export rules.
 - **License**: BSD-3-Clause (muduo-aligned, compatible with KCP's ISC when vendored for benchmarks).
 - **Conventions**: feature branches named `feat/m1`, `feat/m2`, ...; English Conventional Commits,
   no CI for now. Each milestone carries a short "problem → approach → data" note in the README.

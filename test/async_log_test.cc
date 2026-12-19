@@ -13,10 +13,10 @@
 
 #include "doctest.h"
 
-#include "async_logging.h"
-#include "event_loop.h"
-#include "log_file.h"
-#include "logger.h"
+#include "mgkl/log/async_logging.h"
+#include "mgkl/log/log_file.h"
+#include "mgkl/log/logger.h"
+#include "mgkl/reactor/event_loop.h"
 
 namespace mgkl {
 

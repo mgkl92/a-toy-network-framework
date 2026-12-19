@@ -3,11 +3,11 @@
 
 #include "doctest.h"
 
-#include "any_address.h"
-#include "dgram_client.h"
-#include "dgram_server.h"
-#include "event_loop.h"
-#include "timestamp.h"
+#include "mgkl/base/any_address.h"
+#include "mgkl/base/timestamp.h"
+#include "mgkl/net/dgram_client.h"
+#include "mgkl/net/dgram_server.h"
+#include "mgkl/reactor/event_loop.h"
 
 namespace mgkl {
 

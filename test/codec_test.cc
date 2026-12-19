@@ -6,9 +6,9 @@
 
 #include "doctest.h"
 
-#include "buffer.h"
-#include "length_prefixed_codec.h"
-#include "timestamp.h"
+#include "mgkl/base/buffer.h"
+#include "mgkl/base/timestamp.h"
+#include "mgkl/codec/length_prefixed_codec.h"
 
 namespace mgkl {
 

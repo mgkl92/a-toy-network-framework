@@ -22,14 +22,14 @@
 
 #include "ikcp.h"
 
-#include "any_address.h"
-#include "arq_session.h"
-#include "channel.h"
-#include "dgram_endpoint.h"
-#include "dgram_server.h"
-#include "event_loop.h"
-#include "logger.h"
-#include "timestamp.h"
+#include "mgkl/base/any_address.h"
+#include "mgkl/base/timestamp.h"
+#include "mgkl/log/logger.h"
+#include "mgkl/net/arq_session.h"
+#include "mgkl/net/dgram_endpoint.h"
+#include "mgkl/net/dgram_server.h"
+#include "mgkl/reactor/channel.h"
+#include "mgkl/reactor/event_loop.h"
 
 using mgkl::AnyAddress;
 using mgkl::ArqSession;

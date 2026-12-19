@@ -20,14 +20,14 @@
 #include <unordered_map>
 #include <vector>
 
-#include "buffer.h"
-#include "length_prefixed_codec.h"
-#include "logger.h"
-#include "signal_source.h"
-#include "tcp_client.h"
-#include "tcp_connection.h"
-#include "tcp_server.h"
-#include "timestamp.h"
+#include "mgkl/base/buffer.h"
+#include "mgkl/base/timestamp.h"
+#include "mgkl/codec/length_prefixed_codec.h"
+#include "mgkl/log/logger.h"
+#include "mgkl/net/tcp_client.h"
+#include "mgkl/net/tcp_connection.h"
+#include "mgkl/net/tcp_server.h"
+#include "mgkl/reactor/signal_source.h"
 
 using mgkl::AnyAddress;
 using mgkl::Buffer;

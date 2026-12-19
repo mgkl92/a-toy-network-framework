@@ -1,4 +1,4 @@
-#include "event_loop.h"
+#include "mgkl/reactor/event_loop.h"
 
 #include <atomic>
 #include <future>
@@ -6,7 +6,7 @@
 
 #include "doctest.h"
 
-#include "event_loop_thread.h"
+#include "mgkl/reactor/event_loop_thread.h"
 
 namespace mgkl {
 

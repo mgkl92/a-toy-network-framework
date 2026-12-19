@@ -4,17 +4,17 @@
 
 #include "doctest.h"
 
-#include "any_address.h"
-#include "buffer.h"
-#include "event_loop.h"
-#include "http_codec.h"
-#include "http_request.h"
-#include "http_request_parser.h"
-#include "http_response.h"
-#include "http_server.h"
-#include "tcp_client.h"
-#include "tcp_connection.h"
-#include "timestamp.h"
+#include "mgkl/base/any_address.h"
+#include "mgkl/base/buffer.h"
+#include "mgkl/base/timestamp.h"
+#include "mgkl/http/http_codec.h"
+#include "mgkl/http/http_request.h"
+#include "mgkl/http/http_request_parser.h"
+#include "mgkl/http/http_response.h"
+#include "mgkl/http/http_server.h"
+#include "mgkl/net/tcp_client.h"
+#include "mgkl/net/tcp_connection.h"
+#include "mgkl/reactor/event_loop.h"
 
 namespace mgkl {
 

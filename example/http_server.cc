@@ -1,12 +1,12 @@
-#include "http_server.h"
+#include "mgkl/http/http_server.h"
 
 #include <string>
 
-#include "event_loop.h"
-#include "http_request.h"
-#include "http_response.h"
-#include "logger.h"
-#include "signal_source.h"
+#include "mgkl/http/http_request.h"
+#include "mgkl/http/http_response.h"
+#include "mgkl/log/logger.h"
+#include "mgkl/reactor/event_loop.h"
+#include "mgkl/reactor/signal_source.h"
 
 using mgkl::AnyAddress;
 using mgkl::EventLoop;

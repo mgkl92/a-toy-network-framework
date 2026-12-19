@@ -4,8 +4,8 @@
 
 #include "doctest.h"
 
-#include "event_loop.h"
-#include "signal_source.h"
+#include "mgkl/reactor/event_loop.h"
+#include "mgkl/reactor/signal_source.h"
 
 namespace mgkl {
 
